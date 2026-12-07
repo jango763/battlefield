@@ -1,0 +1,3 @@
+# Technology selection policy
+
+Before substantial development, integrations, optimization or UI redesign, consult the owner's approved technology catalog using existing authorized access. If unavailable, report the limitation and proceed only with existing approved tools where appropriate. Compare candidates with the current solution for compatibility, license, costs, security, measurable benefits and maintenance. Test in isolation, record results, and obtain owner approval before introducing new dependencies, external services or agent integrations. Never include secrets or restricted data in this repository or send them to external services. Preserve existing checks and rollback options. Do not expose private catalog locations or private project details.
