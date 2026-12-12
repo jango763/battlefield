@@ -19,42 +19,22 @@
   hero.inventory[hero.weapon]?.loaded>=combat.WEAPONS[hero.weapon].magazineSize;
  for(const button of document.querySelectorAll('[data-weapon]'))
   button.setAttribute('aria-pressed',String(hero.weapon===button.dataset.weapon));
- const paid=Object.keys(hero.inventory).map(w=>w+':'+battle.totalAmmo(hero,w)).join(' · ');
+ const remaining=state.reinforcements?.heroRespawnRemaining;
  $('readout').textContent=
-  'Бой: '+(snap.active?'ИДЁТ':snap.done?'ЗАВЕРШЁН':'ОЖИДАНИЕ')+
-  ' · британцы '+snap.alliesAlive+'/'+(state.reinforcements?.maxAlivePerSide||allies.length)+' · Вермахт '+snap.enemiesAlive+'/'+(state.reinforcements?.maxAlivePerSide||enemies.length)+
-  '\nГерой 🇺🇸 ('+(hero.characterModelImported?'модель загружена':'3D-файл ещё не получен')+'): '+Math.round(hero.hp)+'/100 HP · оружие: '+britishLabel(hero.weapon)+
-  (inventory?' · '+inventory.loaded+'+'+inventory.reserve+' патр.':' · ∞ патронов')+
-  (hero.reloadRemaining>0?'\nПерезарядка: '+hero.reloadRemaining.toFixed(1)+' c':'')+
-  '\nБританцы 🔵: '+funds+' · Вермахт 🔴: '+(econ?.treasury.red??'—')+
-  '\nФермы: '+(econ?.owners.blue.length||0)+' синих · '+(econ?.owners.red.length||0)+' красных'+
+  (hero.alive?'HP '+Math.round(hero.hp)+'/100 · '+britishLabel(hero.weapon):
+   scenario==='squads'?'Возрождение: '+(remaining??4)+' с':'Герой погиб')+
+  (inventory?' · '+inventory.loaded+'/'+inventory.reserve+' патр.':'')+
+  '\nЗолото: '+funds+' · Фермы: '+(econ?.owners.blue.length||0)+' : '+(econ?.owners.red.length||0)+
   '\nЦентр: '+timerLabel+
-  (paid?'\nЗапас: '+paid:'')+
-  '\nСтрой: '+(fieldOrders?.snapshot().mode==='semicircle'?'боевой полукруг':'черепаха')+
-  '\nАрмия: охрана героя '+(state.firstGameArmy?.aliveGuards||0)+
-   ' · самостоятельные 🔵 '+(state.firstGameArmy?.autonomousBlue||0)+
-   ' / 🔴 '+(state.firstGameArmy?.autonomousRed||0)+
-  '\nВыстрелы героя: '+hero.shots+' · поражено: '+hero.kills+
-  '\nЗадача: '+mission.current+
-   (mission.finished?' ✓':' · '+Math.min(mission.progress,mission.target)+
-    '/'+mission.target)+' · награды: '+mission.completed+'/'+mission.total+
-  (state.reinforcements?'\nПополнение каждые 1,4 с · лимит '+REINFORCEMENT_LIMIT+' на сторону'+
-    '\nЗа бой прибыло: 🔵 '+state.reinforcements.totalBlueReinforced+
-    ' · 🔴 '+state.reinforcements.totalRedReinforced:'')+
-  '\nИмпортировано союзных GLB (эксперимент): '+state.importedAlliedCount+'/12'+
-   '\nНемец: утверждён · Герой: '+(state.actorSources[0]?.realModelLoaded?'загружен':'нет GLB')+
-   ' · Jakeli: '+(Object.values(state.actorSources).some(r=>r.id==='britishJakeli'&&r.realModelLoaded)?'импортирован, деформация требует приёмки':'ожидает загрузки')+
-  '\nFPS: '+Math.round(engine.getFps())+
-  (snap.focus?'\nПриоритетная цель: '+snap.focus:'');
+  '\nFPS: '+Math.round(engine.getFps());
  const duration=combat.WEAPONS[hero.reloadWeapon]?.reloadSeconds||0;
  const progress=duration?100*(1-hero.reloadRemaining/duration):0;
  $('reload-fill').style.width=Math.max(0,Math.min(100,progress))+'%';
  state.fps=Math.round(engine.getFps());
  drawMiniMap(econ);
  const short=$('quick-status');
- if(short)short.textContent='HP '+Math.round(hero.hp)+' · Золото '+funds+
-  (state.heroCover?' · Укрытие '+Math.round(state.heroCover*100)+'%':'')+(hero.suppressed>0?' · Подавлен':'')+
-  ' · 🔵 '+snap.alliesAlive+' : '+snap.enemiesAlive+' 🔴'+(state.reinforcements?' · ⟳':'');
+ if(short)short.textContent=hero.alive?'HP '+Math.round(hero.hp)+' · '+funds+' зол. · '+snap.alliesAlive+':'+snap.enemiesAlive:
+  scenario==='squads'?'Возрождение: '+(state.reinforcements?.heroRespawnRemaining??4)+' с'+(atBase?' · Пауза':''):'Герой погиб';
  const pause=$('quick-pause');
  if(pause)pause.textContent=atBase?'▶':'Ⅱ';
 }
@@ -112,7 +92,7 @@ function registerUI(){
   button.addEventListener('click',()=>chooseGun(button.dataset.weapon)));
  $('fight').addEventListener('click',()=>{
   const hero=findActor();
-  if(!hero?.alive){alertStatus('Герой погиб. Нажмите «Сброс».');return;}
+  if(!hero?.alive&&scenario!=='squads'){alertStatus('Дуэль завершена. Начните новый бой.');return;}
   if(atBase){
    const result=controller.start();
    if(!result.ok){alertStatus('Бой не начат: '+result.reason);return;}
