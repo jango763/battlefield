@@ -473,5 +473,102 @@
   return Object.freeze({profile:'storm-city-v5',buildings:plans.length,pieces,mergedBatches:merged,
    hiddenOriginals:hidden.length,collidersAdded:0,externalAssets:0});
  }
- return Object.freeze({PROFILE,skyPixel,weatherEnabled,apply,flashAt,createClock,lightBudget,installLighting,weatherBudget,mistPixel,installWeather,puddlePixel,puddleSites,puddleBudget,installWetGround,sceneSites,cityPlans,cityPieces,installCity});
+ // Procedural flame sprites and a single reusable spark line batch.
+ function fireBudget(mode,mobile,reduced=false){
+  if(reduced)return {sites:2,flames:2,sparks:0};
+  if(mode==='low')return {sites:1,flames:2,sparks:12};
+  if(mobile||mode==='auto')return {sites:2,flames:3,sparks:30};
+  return {sites:3,flames:4,sparks:66};
+ }
+ function flamePixel(u,v){
+  const h=clamp(1-v,0,1),x=(u-.5)*2;
+  const n=noise(u*7,v*8,7);
+  const center=.11*Math.sin(h*12)+.07*Math.sin(h*25);
+  const width=.77*Math.pow(1-h,.64);
+  const shape=clamp((width-Math.abs(x-center)+(n-.5)*.24)*5,0,1);
+  const edge=clamp(Math.min(u,1-u)*18,0,1);
+  const fade=clamp(h*15,0,1)*clamp((1-h)*9,0,1);
+  const heat=clamp((1-h)*.82+(1-Math.abs(x-center))*.25+(n-.5)*.32,0,1);
+  return [255,Math.round(45+heat*207),Math.round(8+Math.pow(heat,3)*210),
+   Math.round(255*shape*edge*fade)];
+ }
+ function installFire({B,scene,camera,sites=[],quality=()=>'auto',mobile=false,reducedMotion=false}){
+  if(!B?.MeshBuilder?.CreatePlane||!B.MeshBuilder.CreateLineSystem||!scene?.onBeforeRenderObservable||!camera)
+   throw Error('Missing fire visual dependency');
+  const C=B.Color3.FromHexString;
+  const valid=sites.filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.z));
+  const max=fireBudget('high',mobile,reducedMotion),resources=[],cards=[],lines=[];
+  let observer=null,sparks=null,disposed=false,time=0,refresh=1,selected=[],budget=fireBudget(quality(),mobile,reducedMotion);
+  let seed=20261214;
+  function random(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;}
+  function own(o){resources.push(o);return o;}
+  function setActive(m,on){if(m.isEnabled()!==on)m.setEnabled(on);}
+  function update(dt){
+   if(disposed)return;
+   dt=clamp(Number.isFinite(dt)?dt:0,0,.1);time+=dt;refresh+=dt;
+   const c=camera.target||camera.position||{x:0,z:0};
+   if(refresh>=.35){
+    refresh=0;budget=fireBudget(quality(),mobile,reducedMotion);
+    selected=valid.map(p=>({p,d:Math.hypot(p.x-c.x,p.z-c.z)}))
+     .filter(v=>v.d<42).sort((a,b)=>a.d-b.d).slice(0,budget.sites).map(v=>v.p);
+   }
+   for(let i=0;i<cards.length;i++){
+    const m=cards[i],site=selected[Math.floor(i/budget.flames)],on=!!site;
+    setActive(m,on);if(!on)continue;
+    const lane=i%budget.flames,phase=i*2.37+(reducedMotion?0:time*5.2);
+    const heading=Number.isFinite(site.heading)?site.heading:0;
+    const offset=(lane-(budget.flames-1)/2)*.79;
+    const flicker=.86+.14*Math.sin(phase)+.07*Math.cos(phase*1.73);
+    const h=(2.0+hash(i,32)*1.25)*flicker;
+    m.position.set(site.x+Math.cos(heading)*offset+.12*Math.sin(phase),1.45+h*.5,site.z+Math.sin(heading)*offset);
+    m.scaling.set((1.45+hash(i,33)*.65)*flicker,h,1);
+    m.visibility=.83+.12*Math.sin(phase*.83);
+   }
+   for(let i=0;i<lines.length;i++){
+    const l=lines[i],site=selected[i%Math.max(1,selected.length)];
+    if(!site||i>=budget.sparks){l[0].set(0,-10,0);l[1].set(0,-10,0);continue;}
+    const age=(time*(.34+hash(i,51)*.46)+hash(i,52))%1;
+    const az=hash(i,53)*Math.PI*2;
+    const dx=Math.cos(az)*(.35+age*1.7),dz=Math.sin(az)*(.35+age*1.7);
+    const x=site.x+dx+age*3.1,y=2.1+age*(2.5+hash(i,54)*3.2),z=site.z+dz+age*.9;
+    const length=.10+(1-age)*.18;
+    l[0].set(x,y,z);l[1].set(x-.12,y-length,z-.04);
+   }
+   if(sparks){setActive(sparks,budget.sparks>0&&selected.length>0);
+    if(sparks.isEnabled())B.MeshBuilder.CreateLineSystem('storm-embers',{lines,instance:sparks},scene);}
+  }
+  function dispose(){
+   if(disposed)return;disposed=true;
+   if(observer)scene.onBeforeRenderObservable.remove(observer);
+   for(const resource of resources.reverse())resource.dispose();
+  }
+  try{
+   const size=128,tex=own(new B.DynamicTexture('storm-flame-atlas',{width:size,height:size},scene,false));
+   const ctx=tex.getContext(),img=ctx.createImageData(size,size);
+   for(let y=0;y<size;y++)for(let x=0;x<size;x++)img.data.set(flamePixel(x/(size-1),y/(size-1)),(y*size+x)*4);
+   ctx.putImageData(img,0,0);tex.hasAlpha=true;tex.update(false);
+   const mat=own(new B.StandardMaterial('storm-flame-material',scene));
+   mat.disableLighting=true;mat.backFaceCulling=false;mat.disableDepthWrite=true;
+   mat.emissiveTexture=tex;mat.emissiveColor=C('#ffffff');mat.opacityTexture=tex;
+   mat.diffuseColor=C('#000000');mat.specularColor=C('#000000');
+   for(let i=0;i<Math.min(valid.length,max.sites)*max.flames;i++){
+    const m=own(B.MeshBuilder.CreatePlane('storm-flame-'+i,{size:1},scene));
+    m.material=mat;m.billboardMode=B.Mesh.BILLBOARDMODE_ALL;m.isPickable=false;
+    m.checkCollisions=false;m.setEnabled(false);cards.push(m);
+   }
+   for(let i=0;i<max.sparks;i++)lines.push([new B.Vector3(0,-10,0),new B.Vector3(0,-10,0)]);
+   if(lines.length){
+    sparks=own(B.MeshBuilder.CreateLineSystem('storm-embers',{lines,updatable:true},scene));
+    sparks.color=C('#ffb45c');sparks.alpha=.83;sparks.isPickable=false;sparks.checkCollisions=false;
+    sparks.alwaysSelectAsActiveMesh=true;sparks.setEnabled(false);
+   }
+   observer=scene.onBeforeRenderObservable.add(()=>update(scene.getEngine().getDeltaTime()/1000));
+   scene.onDisposeObservable?.addOnce(dispose);update(0);
+  }catch(error){dispose();throw error;}
+  return Object.freeze({update,dispose,snapshot:()=>({
+   profile:'storm-fire-v6',sites:selected.length,flames:cards.filter(m=>m.isEnabled()).length,
+   sparks:sparks?.isEnabled()?budget.sparks:0,pool:{flames:cards.length,sparks:lines.length},
+   textureBytes:128*128*4,additionalLights:0,collidersAdded:0,reducedMotion})});
+ }
+ return Object.freeze({PROFILE,skyPixel,weatherEnabled,apply,flashAt,createClock,lightBudget,installLighting,weatherBudget,mistPixel,installWeather,puddlePixel,puddleSites,puddleBudget,installWetGround,sceneSites,cityPlans,cityPieces,installCity,fireBudget,flamePixel,installFire});
 });
