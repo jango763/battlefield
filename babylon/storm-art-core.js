@@ -459,19 +459,19 @@
    }
    for(const plan of plans){
     for(const p of cityPieces(plan)){
-     const m=B.MeshBuilder.CreateBox('storm-city-part-'+pieces,{width:p.w,height:p.h,depth:p.d},scene);
+     const m=B.MeshBuilder.CreateBox('storm-city-part-'+plan.id+'--'+pieces,{width:p.w,height:p.h,depth:p.d},scene);
      created.push(m);pieces++;
      const v=world.toScene?.(p.x,p.z,p.y)||{x:p.x,y:p.y,z:p.z};
      m.position.set(v.x,p.y,v.z);m.rotation.y=p.ry;m.rotation.z=p.rz;
      m.material=materials[p.mat];m.isPickable=false;m.checkCollisions=false;m.receiveShadows=true;
-     const key=p.mat+':'+Math.floor(p.x/40)+':'+Math.floor(p.z/40);
+     const key=plan.id+'--'+p.mat;
      (batches[key]||(batches[key]=[])).push(m);
     }
    }
-   if(B.Mesh?.MergeMeshes)for(const list of Object.values(batches)){
+   if(B.Mesh?.MergeMeshes)for(const [key,list] of Object.entries(batches)){
     if(list.length<2)continue;
     const m=B.Mesh.MergeMeshes(list,true,true);
-    if(m){created.push(m);m.name='storm-city-batch-'+merged++;m.isPickable=false;m.checkCollisions=false;m.receiveShadows=true;m.freezeWorldMatrix?.();}
+    if(m){created.push(m);m.name='storm-city-batch-'+key;merged++;m.isPickable=false;m.checkCollisions=false;m.receiveShadows=true;m.freezeWorldMatrix?.();}
    }
    for(const p of plans)for(const m of oldMeshes){
     const indexed=p.villageIndex!==undefined&&
@@ -488,6 +488,79 @@
    hiddenOriginals:hidden.length,collidersAdded:0,externalAssets:0});
  }
  // Procedural flame sprites and a single reusable spark line batch.
+ // Authored European architecture already licensed and stored in art/models/.
+ // Use original GLB geometry and textures, not more block-built substitutes.
+ function modelAssignments(plans){
+  return plans.filter(p=>p.id.startsWith('barn-')||p.id.startsWith('village-')).map(p=>({
+   ...p,asset:p.id.startsWith('barn-')?'normandy-hay-barn':
+    ['normandy-timber-house','normandy-hay-barn','village-church'][p.villageIndex%3]
+  }));
+ }
+ function modelFit(plan,lo,hi){
+  const w=hi.x-lo.x,d=hi.z-lo.z,h=hi.y-lo.y;
+  if(![w,d,h,plan.w,plan.d].every(Number.isFinite)||Math.min(w,d,h,plan.w,plan.d)<.01)
+   throw Error('Invalid original architecture bounds');
+  const scale=Math.min(plan.w/w,plan.d/d,8.5/h)*.96;
+  return {scale,x:-(lo.x+hi.x)/2,y:-lo.y,z:-(lo.z+hi.z)/2};
+ }
+ function hideCityPlaceholder(meshes,id){
+  let count=0;
+  for(const m of meshes)if(m.name.startsWith('storm-city-part-'+id+'--')||
+    m.name.startsWith('storm-city-batch-'+id+'--')){m.isVisible=false;count++;}
+  return count;
+ }
+ async function installCityModels({B,scene,world,map}){
+  const assignments=modelAssignments(cityPlans(map,world.obstacles));
+  const result={profile:'storm-authored-city-v1',planned:assignments.length,loaded:0,
+   hiddenPlaceholders:0,triangles:0,errors:[],assets:[],finished:false};
+  const groups=new Map();
+  for(const p of assignments){if(!groups.has(p.asset))groups.set(p.asset,[]);groups.get(p.asset).push(p);}
+  if(!B.SceneLoader?.LoadAssetContainerAsync||!B.TransformNode){
+   result.errors.push('glTF asset loader unavailable');result.finished=true;return result;
+  }
+  for(const [asset,plans] of groups){
+   let container=null,success=0;
+   try{
+    container=await B.SceneLoader.LoadAssetContainerAsync('./art/models/',asset+'.glb',scene);
+    if(!container.instantiateModelsToScene)throw Error('Asset instancing unavailable');
+    for(const plan of plans){
+     let outer=null,entry=null;
+     try{
+      entry=container.instantiateModelsToScene(n=>'storm-model-'+plan.id+'-'+n,false);
+      outer=new B.TransformNode('storm-model-'+plan.id,scene);
+      const pivot=new B.TransformNode('storm-model-center-'+plan.id,scene);pivot.parent=outer;
+      for(const root of entry.rootNodes||[])root.parent=pivot;
+      const real=[...new Set((entry.rootNodes||[]).flatMap(root=>[root,...(root.getChildMeshes?.()||[])]))]
+       .filter(m=>m.getTotalVertices?.()>0);
+      if(!real.length)throw Error('Original model has no mesh geometry');
+      const lo={x:Infinity,y:Infinity,z:Infinity},hi={x:-Infinity,y:-Infinity,z:-Infinity};
+      for(const m of real){
+       m.computeWorldMatrix(true);
+       const b=m.getBoundingInfo()?.boundingBox;
+       if(!b)continue;
+       for(const axis of ['x','y','z']){lo[axis]=Math.min(lo[axis],b.minimumWorld[axis]);hi[axis]=Math.max(hi[axis],b.maximumWorld[axis]);}
+       m.isPickable=false;m.checkCollisions=false;m.receiveShadows=true;
+      }
+      const fit=modelFit(plan,lo,hi);
+      pivot.position.set(fit.x,fit.y,fit.z);outer.scaling.setAll(fit.scale);
+      const v=world.toScene(plan.x,plan.z,0);outer.position.set(v.x,0,v.z);
+      outer.computeWorldMatrix(true);
+      for(const m of real)m.computeWorldMatrix(true);
+      // The old blocked footprint remains authoritative. Never alter pathfinding.
+      result.hiddenPlaceholders+=hideCityPlaceholder(scene.meshes,plan.id);
+      result.triangles+=real.reduce((n,m)=>n+(m.getTotalIndices?.()||0)/3,0);
+      result.loaded++;success++;
+     }catch(error){
+      if(outer)outer.dispose();else for(const root of entry?.rootNodes||[])root.dispose?.();
+      result.errors.push(plan.id+': '+String(error?.message||error));
+     }
+    }
+    if(success){result.assets.push(asset);scene.onDisposeObservable?.addOnce(()=>container.dispose());}
+    else container.dispose();
+   }catch(error){container?.dispose();result.errors.push(asset+': '+String(error?.message||error));}
+  }
+  result.finished=true;return result;
+ }
  function fireBudget(mode,mobile,reduced=false){
   if(reduced)return {sites:2,flames:2,sparks:0};
   if(mode==='low')return {sites:1,flames:2,sparks:12};
@@ -594,7 +667,7 @@
   for(const m of meshes){
    if(m.isVisible===false||m.isDisposed?.()||m.isEnabled?.()===false)continue;
    let eligible=/^(storm-city-(?:batch|part)-|storm-flame-|legacy-btr-position-|btr-top-|btr-wheel-)/.test(m.name||'');
-   for(let p=m.parent;p&&!eligible;p=p.parent)eligible=/^real-btr-/.test(p.name||'');
+   for(let p=m.parent;p&&!eligible;p=p.parent)eligible=/^(real-btr-|storm-model-)/.test(p.name||'');
    if(!eligible||m.getTotalVertices?.()===0)continue;
    const box=m.getBoundingInfo?.()?.boundingBox;
    const c=box?.centerWorld||m.absolutePosition||m.position;
@@ -670,5 +743,5 @@
    bloom:!!pipeline?.bloomEnabled,vignette:!!config?.vignetteEnabled,
    mobile,reflectionError,bloomError})});
  }
- return Object.freeze({PROFILE,skyPixel,weatherEnabled,apply,flashAt,createClock,lightBudget,installLighting,weatherBudget,mistPixel,installWeather,puddlePixel,puddleSites,puddleBudget,installWetGround,sceneSites,cityPlans,cityPieces,installCity,fireBudget,flamePixel,installFire,cinemaBudget,reflectionList,installCinema,createQualityController});
+ return Object.freeze({PROFILE,skyPixel,weatherEnabled,apply,flashAt,createClock,lightBudget,installLighting,weatherBudget,mistPixel,installWeather,puddlePixel,puddleSites,puddleBudget,installWetGround,sceneSites,cityPlans,cityPieces,installCity,fireBudget,flamePixel,installFire,cinemaBudget,reflectionList,installCinema,createQualityController,modelAssignments,modelFit,hideCityPlaceholder,installCityModels});
 });
