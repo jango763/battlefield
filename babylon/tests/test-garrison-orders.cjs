@@ -89,3 +89,44 @@ assert.equal(Object.keys(cg.o.snapshot().groupRoles).length,0,'Attack overrides 
 const sg=localGroup();sg.bots[0].suppressed=2;sg.step();
 assert(!sg.o.snapshot().groupRoles[sg.bots[0].id],'Suppressed bots keep their individual plan');
 console.log('COLLECTIVE_INFANTRY_ROLES_PASS');
+
+/* Wounded infantry: 35% entry, 70% exit, safe recovery, no resurrection. */
+function woundedFixture(side='blue'){
+ const h={id:'wh',alive:true,x:100,z:100,hp:30,maxHp:100};
+ const bot={id:'wounded',alive:true,x:102,z:100,hp:34,maxHp:100,weapon:'Kar98k',
+  spawn:{x:102,z:side==='blue'?25:275},suppressed:0};
+ const opponent={id:'opp',alive:true,x:104,z:100,hp:100,maxHp:100};
+ const t=T.create({layout:{positions:[]},navigation:{free:()=>true,lineOfSight:()=>true},design:{coverAt:()=>0}});
+ const o=A.create({hero:h,allies:side==='blue'?[h,bot]:[h,opponent],
+  enemies:side==='blue'?[opponent]:[bot],farms:[{id:'neutral',x:200,z:200}],tactical:t});
+ return {h,bot,opponent,o,step:()=>side==='blue'?o.updateAllies(.1):o.updateEnemies(.1)};
+}
+for(const side of ['blue','red']){
+ const w=woundedFixture(side),z=w.bot.z;
+ w.step();
+ assert(w.o.snapshot().recovering.includes(w.bot.id),'Wound below 35% enters recovery');
+ assert.equal(w.bot.hp,34,'No regeneration in nearby contact');
+ assert(side==='blue'?w.bot.z<z:w.bot.z>z,'Withdraws toward its own spawn');
+ assert(!w.o.snapshot().guards.some(x=>x.id===w.bot.id),'Wounded cannot enter escort');
+ assert.equal(w.h.hp,30,'Never auto-heal the hero');
+ w.opponent.alive=false;w.h.x=10;w.h.z=10;
+ w.bot.suppressed=1;w.step();assert.equal(w.bot.hp,34,'Suppression blocks healing');
+ w.bot.suppressed=0;
+ for(let i=0;i<60;i++)w.step();
+ assert(w.bot.hp>35&&w.bot.hp<70);
+ assert(w.o.snapshot().recovering.includes(w.bot.id),'35% is not the exit threshold');
+ for(let i=0;i<70;i++)w.step();
+ assert.equal(w.bot.hp,70);
+ assert(!w.o.snapshot().recovering.includes(w.bot.id),'70% returns to normal AI');
+ w.bot.hp=0;w.bot.alive=false;w.step();
+ assert.equal(w.bot.hp,0);assert(!w.o.snapshot().recovering.includes(w.bot.id));
+}
+const edge=woundedFixture();
+edge.bot.hp=35;edge.step();assert(!edge.o.snapshot().recovering.includes(edge.bot.id),'Exactly 35% does not withdraw');
+const crew={id:'crewW',x:110,z:110,alive:true,hp:20,maxHp:100};
+const player={id:'playerW',x:100,z:100,alive:true,hp:20,maxHp:100};
+const support={assignment:u=>u===crew?{seat:{x:110,z:110}}:null};
+const co=A.create({hero:player,allies:[player,crew],enemies:[],farms:[{id:'f',x:200,z:200}],support});
+for(let i=0;i<30;i++)co.updateAllies(.1);
+assert.equal(crew.hp,20);assert.equal(player.hp,20);assert.equal(co.snapshot().recovering.length,0);
+console.log('WOUNDED_INFANTRY_RECOVERY_PASS');
