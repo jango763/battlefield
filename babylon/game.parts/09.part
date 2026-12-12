@@ -121,7 +121,8 @@ async function deployReinforcement({unit,side,hero},epoch){
  const slot=unit.reinforcementSlot;
  try{
   // Stream ONLY this requested approved model; never create all 24 at launch.
-  await ensureUnits([slot]);
+  // A returning hero already owns a loaded rig; do not wait behind bot GLB imports.
+  if(!views[slot])await ensureUnits([slot]);
   if(epoch!==reinforcementEpoch||scenario!=='squads'||!replenisher?.snapshot().active)
    return; // A Reset or mode switch invalidated an in-flight asset request.
   if(!controller?.snapshot().active){
@@ -130,7 +131,7 @@ async function deployReinforcement({unit,side,hero},epoch){
   }
   const view=views[slot];
   if(!view)throw Error('Model was not created for reserve slot '+slot);
-  unit.alive=true;unit.hp=unit.maxHp;
+  unit.hp=unit.maxHp;
   // Always start from the correct army base, never at the location of death.
   unit.x=unit.spawn.x;unit.z=unit.spawn.z;
   unit.cooldown=0;unit.reloadRemaining=0;unit.reloadWeapon=null;
