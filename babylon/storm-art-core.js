@@ -73,5 +73,81 @@
   scene.metadata=scene.metadata||{};scene.metadata.battlefieldStormArt=report;
   return report;
  }
- return Object.freeze({PROFILE,skyPixel,weatherEnabled,apply});
+ // One isolated pulse per strike, with long gaps and a reduced-motion option.
+ function flashAt(age){
+  if(!Number.isFinite(age)||age<0||age>=.65)return 0;
+  if(age<.09)return age/.09;
+  return Math.pow(1-(age-.09)/.56,2);
+ }
+ function createClock(seed=20261213){
+  let value=seed>>>0,time=0,next=7,strike=-Infinity;
+  function random(){value=(Math.imul(value,1664525)+1013904223)>>>0;return value/4294967296;}
+  function step(dt){
+   time+=clamp(Number.isFinite(dt)?dt:0,0,.2);
+   if(time>=next){strike=next;next=strike+9+random()*11;}
+   return {time,flash:flashAt(time-strike)};
+  }
+  return {step};
+ }
+ function lightBudget(mode,mobile){return mode==='low'||mobile||mode==='auto'?1:2;}
+ function installLighting({B,scene,camera,sun,ambient,sites=[],quality=()=>'auto',mobile=false,reducedMotion=false}){
+  if(!B?.PointLight||!scene?.onBeforeRenderObservable||!camera||!sun||!ambient)
+   throw Error('Missing storm lighting dependency');
+  const C=B.Color3.FromHexString;
+  const valid=sites.filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.z));
+  const lights=[];
+  const baseSun=sun.intensity,baseAmbient=ambient.intensity;
+  const clock=createClock(),sky=scene.getMaterialByName?.('storm-sky-material');
+  let observer=null,elapsed=1,selected=[],disposed=false;
+  function disable(light){if(light.isEnabled())light.setEnabled(false);}
+  function choose(){
+   const target=camera.target||camera.position;
+   const limit=lightBudget(quality(),mobile);
+   const nearby=target?valid.map(p=>({p,d:Math.hypot(p.x-target.x,p.z-target.z)}))
+     .filter(v=>v.d<32).sort((a,b)=>a.d-b.d).slice(0,limit).map(v=>v.p):[];
+   selected=nearby;
+   for(let i=0;i<lights.length;i++){
+    const light=lights[i],p=nearby[i];
+    if(!p){disable(light);continue;}
+    light.position.x=p.x;light.position.y=2.2;light.position.z=p.z;
+    if(!light.isEnabled())light.setEnabled(true);
+   }
+  }
+  function update(dt){
+   if(disposed)return;
+   const t=clock.step(dt);elapsed+=clamp(dt,0,.2);
+   if(elapsed>=.4){elapsed=0;choose();}
+   const pulse=reducedMotion?0:t.flash;
+   sun.intensity=baseSun+.60*pulse;
+   ambient.intensity=baseAmbient+.10*pulse;
+   if(sky)sky.emissiveColor.set(1+.15*pulse,1+.15*pulse,1+.20*pulse);
+   for(let i=0;i<selected.length;i++){
+    const phase=t.time*(4.8+i*1.3)+i;
+    lights[i].intensity=.54+(reducedMotion?0:.07*Math.sin(phase)+.04*Math.sin(phase*1.7));
+   }
+  }
+  function dispose(){
+   if(disposed)return;disposed=true;
+   if(observer)scene.onBeforeRenderObservable.remove(observer);
+   for(const light of lights)light.dispose();
+   sun.intensity=baseSun;ambient.intensity=baseAmbient;
+   if(sky)sky.emissiveColor.set(1,1,1);
+  }
+  try{
+   for(let i=0;i<Math.min(2,valid.length);i++){
+    const light=new B.PointLight('storm-warm-light-'+i,new B.Vector3(0,2.2,0),scene);
+    lights.push(light);
+    light.diffuse=C('#ff9b53');light.specular=C('#ffc285');
+    light.range=13;light.radius=.8;light.intensity=.54;light.setEnabled(false);
+   }
+   observer=scene.onBeforeRenderObservable.add(()=>update(Math.min(.2,Math.max(0,scene.getEngine().getDeltaTime()/1000))));
+   scene.onDisposeObservable?.addOnce(dispose);
+   update(0);
+  }catch(error){dispose();throw error;}
+  return Object.freeze({update,dispose,snapshot:()=>({
+   profile:'storm-lighting-v2',maxActive:lightBudget(quality(),mobile),
+   active:lights.filter(l=>l.isEnabled()).length,pool:lights.length,shadowLights:0,
+   reducedMotion,sites:valid.length,sunIntensity:sun.intensity})});
+ }
+ return Object.freeze({PROFILE,skyPixel,weatherEnabled,apply,flashAt,createClock,lightBudget,installLighting});
 });
