@@ -301,3 +301,21 @@ assert.equal(S.fireBudget(desktop.effective('auto'),false).sparks,12);
 assert.equal(S.puddleBudget(desktop.effective('auto'),false),10);
 assert.equal(S.cinemaBudget(desktop.effective('auto'),false).bloom,false);
 console.log('STORM_ADAPTIVE_STAGE8_PASS');
+
+/* Player art QA: genuine local GLB geometry is fitted to old colliders. */
+const assignments=S.modelAssignments(city);
+assert.equal(assignments.length,2);
+assert.equal(assignments[0].asset,'normandy-hay-barn');
+assert.equal(assignments[1].asset,'normandy-timber-house');
+const fitted=S.modelFit({w:4.75,d:6.75},{x:-4,y:2,z:-3},{x:4,y:7,z:3});
+assert(fitted.scale*8<=4.75&&fitted.scale*6<=6.75);
+assert.equal(fitted.y,-2);
+const placeholders=[{name:'storm-city-part-barn-one--4',isVisible:true},
+ {name:'storm-city-batch-barn-one--brick',isVisible:true},
+ {name:'storm-city-batch-upper-one--brick',isVisible:true},
+ {name:'storm-city-batch-barn-one-more--brick',isVisible:true}];
+assert.equal(S.hideCityPlaceholder(placeholders,'barn-one'),2);
+assert.equal(placeholders[0].isVisible,false);
+assert.equal(placeholders[2].isVisible,true);
+assert.equal(placeholders[3].isVisible,true);
+console.log('STORM_AUTHORED_CITY_FIT_PASS');
