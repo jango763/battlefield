@@ -807,7 +807,7 @@ function setup(scenarioName){
  });
  if(scenario==='squads'){
   replenisher=replenishment.create({allies,enemies,hero:allies[0],
-   maxAlivePerSide:REINFORCEMENT_LIMIT});
+   maxAlivePerSide:REINFORCEMENT_LIMIT,heroReturnSeconds:4});
   state.reinforcements=replenisher.snapshot();
  }else state.reinforcements=null;
  actors=new Map();
@@ -1018,42 +1018,22 @@ function drawHud(){
   hero.inventory[hero.weapon]?.loaded>=combat.WEAPONS[hero.weapon].magazineSize;
  for(const button of document.querySelectorAll('[data-weapon]'))
   button.setAttribute('aria-pressed',String(hero.weapon===button.dataset.weapon));
- const paid=Object.keys(hero.inventory).map(w=>w+':'+battle.totalAmmo(hero,w)).join(' · ');
+ const remaining=state.reinforcements?.heroRespawnRemaining;
  $('readout').textContent=
-  'Бой: '+(snap.active?'ИДЁТ':snap.done?'ЗАВЕРШЁН':'ОЖИДАНИЕ')+
-  ' · британцы '+snap.alliesAlive+'/'+(state.reinforcements?.maxAlivePerSide||allies.length)+' · Вермахт '+snap.enemiesAlive+'/'+(state.reinforcements?.maxAlivePerSide||enemies.length)+
-  '\nГерой 🇺🇸 ('+(hero.characterModelImported?'модель загружена':'3D-файл ещё не получен')+'): '+Math.round(hero.hp)+'/100 HP · оружие: '+britishLabel(hero.weapon)+
-  (inventory?' · '+inventory.loaded+'+'+inventory.reserve+' патр.':' · ∞ патронов')+
-  (hero.reloadRemaining>0?'\nПерезарядка: '+hero.reloadRemaining.toFixed(1)+' c':'')+
-  '\nБританцы 🔵: '+funds+' · Вермахт 🔴: '+(econ?.treasury.red??'—')+
-  '\nФермы: '+(econ?.owners.blue.length||0)+' синих · '+(econ?.owners.red.length||0)+' красных'+
+  (hero.alive?'HP '+Math.round(hero.hp)+'/100 · '+britishLabel(hero.weapon):
+   scenario==='squads'?'Возрождение: '+(remaining??4)+' с':'Герой погиб')+
+  (inventory?' · '+inventory.loaded+'/'+inventory.reserve+' патр.':'')+
+  '\nЗолото: '+funds+' · Фермы: '+(econ?.owners.blue.length||0)+' : '+(econ?.owners.red.length||0)+
   '\nЦентр: '+timerLabel+
-  (paid?'\nЗапас: '+paid:'')+
-  '\nСтрой: '+(fieldOrders?.snapshot().mode==='semicircle'?'боевой полукруг':'черепаха')+
-  '\nАрмия: охрана героя '+(state.firstGameArmy?.aliveGuards||0)+
-   ' · самостоятельные 🔵 '+(state.firstGameArmy?.autonomousBlue||0)+
-   ' / 🔴 '+(state.firstGameArmy?.autonomousRed||0)+
-  '\nВыстрелы героя: '+hero.shots+' · поражено: '+hero.kills+
-  '\nЗадача: '+mission.current+
-   (mission.finished?' ✓':' · '+Math.min(mission.progress,mission.target)+
-    '/'+mission.target)+' · награды: '+mission.completed+'/'+mission.total+
-  (state.reinforcements?'\nПополнение каждые 1,4 с · лимит '+REINFORCEMENT_LIMIT+' на сторону'+
-    '\nЗа бой прибыло: 🔵 '+state.reinforcements.totalBlueReinforced+
-    ' · 🔴 '+state.reinforcements.totalRedReinforced:'')+
-  '\nИмпортировано союзных GLB (эксперимент): '+state.importedAlliedCount+'/12'+
-   '\nНемец: утверждён · Герой: '+(state.actorSources[0]?.realModelLoaded?'загружен':'нет GLB')+
-   ' · Jakeli: '+(Object.values(state.actorSources).some(r=>r.id==='britishJakeli'&&r.realModelLoaded)?'импортирован, деформация требует приёмки':'ожидает загрузки')+
-  '\nFPS: '+Math.round(engine.getFps())+
-  (snap.focus?'\nПриоритетная цель: '+snap.focus:'');
+  '\nFPS: '+Math.round(engine.getFps());
  const duration=combat.WEAPONS[hero.reloadWeapon]?.reloadSeconds||0;
  const progress=duration?100*(1-hero.reloadRemaining/duration):0;
  $('reload-fill').style.width=Math.max(0,Math.min(100,progress))+'%';
  state.fps=Math.round(engine.getFps());
  drawMiniMap(econ);
  const short=$('quick-status');
- if(short)short.textContent='HP '+Math.round(hero.hp)+' · Золото '+funds+
-  (state.heroCover?' · Укрытие '+Math.round(state.heroCover*100)+'%':'')+(hero.suppressed>0?' · Подавлен':'')+
-  ' · 🔵 '+snap.alliesAlive+' : '+snap.enemiesAlive+' 🔴'+(state.reinforcements?' · ⟳':'');
+ if(short)short.textContent=hero.alive?'HP '+Math.round(hero.hp)+' · '+funds+' зол. · '+snap.alliesAlive+':'+snap.enemiesAlive:
+  scenario==='squads'?'Возрождение: '+(state.reinforcements?.heroRespawnRemaining??4)+' с'+(atBase?' · Пауза':''):'Герой погиб';
  const pause=$('quick-pause');
  if(pause)pause.textContent=atBase?'▶':'Ⅱ';
 }
@@ -1111,7 +1091,7 @@ function registerUI(){
   button.addEventListener('click',()=>chooseGun(button.dataset.weapon)));
  $('fight').addEventListener('click',()=>{
   const hero=findActor();
-  if(!hero?.alive){alertStatus('Герой погиб. Нажмите «Сброс».');return;}
+  if(!hero?.alive&&scenario!=='squads'){alertStatus('Дуэль завершена. Начните новый бой.');return;}
   if(atBase){
    const result=controller.start();
    if(!result.ok){alertStatus('Бой не начат: '+result.reason);return;}
@@ -1255,7 +1235,8 @@ async function deployReinforcement({unit,side,hero},epoch){
  const slot=unit.reinforcementSlot;
  try{
   // Stream ONLY this requested approved model; never create all 24 at launch.
-  await ensureUnits([slot]);
+  // A returning hero already owns a loaded rig; do not wait behind bot GLB imports.
+  if(!views[slot])await ensureUnits([slot]);
   if(epoch!==reinforcementEpoch||scenario!=='squads'||!replenisher?.snapshot().active)
    return; // A Reset or mode switch invalidated an in-flight asset request.
   if(!controller?.snapshot().active){
@@ -1264,20 +1245,31 @@ async function deployReinforcement({unit,side,hero},epoch){
   }
   const view=views[slot];
   if(!view)throw Error('Model was not created for reserve slot '+slot);
-  unit.alive=true;unit.hp=unit.maxHp;
+  unit.hp=unit.maxHp;
   // Always start from the correct army base, never at the location of death.
   unit.x=unit.spawn.x;unit.z=unit.spawn.z;
   unit.cooldown=0;unit.reloadRemaining=0;unit.reloadWeapon=null;
   unit.suppressed=0;unit.weapon='Kar98k';
-  if(unit.isHero)fieldOrders?.clearDestination();
+  if(unit.isHero){
+   fieldOrders?.clearDestination();fieldOrders?.clearMovement();controller?.setFocus(null);
+   if(destinationMark)destinationMark.isVisible=false;
+   for(const key of Object.keys(movementKeys))movementKeys[key]=false;
+   const zone=$('touch-zone'),pointer=touchJoystick.pointer;
+   if(pointer!==null&&zone?.hasPointerCapture?.(pointer))zone.releasePointerCapture(pointer);
+   touchJoystick.active=false;touchJoystick.pointer=null;
+   touchJoystick.x=touchJoystick.y=0;touchJoystick.cooldown=0;
+   const knob=$('touch-stick-knob'),pad=$('touch-stick');
+   if(knob)knob.style.transform='translate3d(0,0,0)';
+   if(pad){pad.style.left='';pad.style.top='';pad.style.bottom='';}
+  }
   unit.characterModelImported=!!view.importedAlliedModel;
   assignView(view,unit);
-  actors.set(unit,view);
+  unit.alive=true;actors.set(unit,view);
   replenisher.finish(unit,true);
   state.reinforcements=replenisher.snapshot();
   // Existing weapon assets/IK remain attached to the original rig.
   // Subsequent equip requests use the existing weapon queue.
-  if(unit.isHero)alertStatus('Герой вернулся на базу. Подкрепления продолжают прибывать.');
+  if(unit.isHero){cameraFollow.actor=null;alertStatus('Герой вернулся в бой.');}
   else if(state.reinforcements.totalBlueReinforced+
    state.reinforcements.totalRedReinforced<=6)
    alertStatus(side==='blue'?'Подкрепление союзников вышло с базы.':
@@ -1285,6 +1277,7 @@ async function deployReinforcement({unit,side,hero},epoch){
   void processWeaponQueue();
  }catch(error){
   if(epoch!==reinforcementEpoch)return;
+  unit.alive=false;unit.hp=0;
   replenisher?.finish(unit,false);
   const key='reinforcement-'+slot;
   state.modelErrors[key]=String(error?.message||error);
