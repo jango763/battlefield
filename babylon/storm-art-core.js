@@ -89,6 +89,20 @@
   }
   return {step};
  }
+ // Auto quality changes effect budgets only after sustained FPS evidence.
+ function createQualityController(mobile=false){
+  let auto='auto',slow=0,fast=0;
+  function sample(fps){
+   if(!Number.isFinite(fps)||fps<=0)return auto;
+   if(fps<30){slow++;fast=0;}else if(fps>=50){fast++;slow=0;}else{slow=0;fast=0;}
+   if(slow>=2){auto='low';slow=0;}
+   if(fast>=4){auto='auto';fast=0;}
+   return auto;
+  }
+  function reset(){auto='auto';slow=0;fast=0;}
+  function effective(mode){return mode==='auto'?auto:mode==='high'&&!mobile?'high':mode==='low'?'low':'auto';}
+  return Object.freeze({sample,reset,effective,snapshot:()=>({automaticTier:auto,slow,fast,mobile})});
+ }
  function lightBudget(mode,mobile){return mode==='low'||mobile||mode==='auto'?1:2;}
  function installLighting({B,scene,camera,sun,ambient,sites=[],quality=()=>'auto',mobile=false,reducedMotion=false}){
   if(!B?.PointLight||!scene?.onBeforeRenderObservable||!camera||!sun||!ambient)
@@ -240,7 +254,7 @@
    ctx.putImageData(img,0,0);tex.hasAlpha=true;tex.update(false);
    function material(name,color){
     const m=own(new B.StandardMaterial(name,scene));m.disableLighting=true;m.backFaceCulling=false;
-    m.diffuseTexture=tex;m.useAlphaFromDiffuseTexture=true;m.emissiveColor=C(color);
+    m.opacityTexture=tex;m.emissiveColor=C(color);
     m.diffuseColor=C('#000000');m.specularColor=C('#000000');
     m.disableDepthWrite=true;m.fogEnabled=false;return m;
    }
@@ -549,7 +563,7 @@
    ctx.putImageData(img,0,0);tex.hasAlpha=true;tex.update(false);
    const mat=own(new B.StandardMaterial('storm-flame-material',scene));
    mat.disableLighting=true;mat.backFaceCulling=false;mat.disableDepthWrite=true;
-   mat.emissiveTexture=tex;mat.emissiveColor=C('#ffffff');mat.opacityTexture=tex;
+   mat.emissiveTexture=tex;mat.emissiveColor=C('#ffffff');mat.opacityTexture=tex;tex.getAlphaFromRGB=false;
    mat.diffuseColor=C('#000000');mat.specularColor=C('#000000');
    for(let i=0;i<Math.min(valid.length,max.sites)*max.flames;i++){
     const m=own(B.MeshBuilder.CreatePlane('storm-flame-'+i,{size:1},scene));
@@ -656,5 +670,5 @@
    bloom:!!pipeline?.bloomEnabled,vignette:!!config?.vignetteEnabled,
    mobile,reflectionError,bloomError})});
  }
- return Object.freeze({PROFILE,skyPixel,weatherEnabled,apply,flashAt,createClock,lightBudget,installLighting,weatherBudget,mistPixel,installWeather,puddlePixel,puddleSites,puddleBudget,installWetGround,sceneSites,cityPlans,cityPieces,installCity,fireBudget,flamePixel,installFire,cinemaBudget,reflectionList,installCinema});
+ return Object.freeze({PROFILE,skyPixel,weatherEnabled,apply,flashAt,createClock,lightBudget,installLighting,weatherBudget,mistPixel,installWeather,puddlePixel,puddleSites,puddleBudget,installWetGround,sceneSites,cityPlans,cityPieces,installCity,fireBudget,flamePixel,installFire,cinemaBudget,reflectionList,installCinema,createQualityController});
 });
