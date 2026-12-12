@@ -277,3 +277,27 @@ const failed=S.installCinema({B:{...CB,MirrorTexture:class{constructor(){throw E
 assert.equal(failed.snapshot().realTimeReflection,false);assert(failed.snapshot().reflectionError.includes('unsupported'));
 assert.equal(failed.snapshot().bloom,true);failed.dispose();assert.equal(observers.size,0);
 console.log('STORM_CINEMA_STAGE7_PASS');
+
+/* Stage 8: adaptive FX hysteresis and manual priority. */
+const qc=S.createQualityController(true);
+assert.equal(qc.effective('auto'),'auto');
+assert.equal(qc.sample(23),'auto');
+assert.equal(qc.sample(24),'low');
+assert.equal(qc.effective('auto'),'low');
+assert.equal(qc.effective('high'),'auto','Mobile manual high preserves mobile effect cap');
+assert.equal(qc.effective('low'),'low');
+for(let i=0;i<3;i++)assert.equal(qc.sample(55),'low');
+assert.equal(qc.sample(54),'auto');
+qc.sample(20);qc.sample(20);qc.sample(53);qc.sample(40);
+assert.equal(qc.snapshot().fast,0);
+assert.equal(qc.sample(NaN),'low');
+qc.reset();assert.equal(qc.effective('auto'),'auto');
+const desktop=S.createQualityController(false);
+desktop.sample(15);desktop.sample(15);
+assert.equal(desktop.effective('high'),'high');
+assert.equal(desktop.effective('auto'),'low');
+assert.equal(S.weatherBudget(desktop.effective('auto'),false).rain,80);
+assert.equal(S.fireBudget(desktop.effective('auto'),false).sparks,12);
+assert.equal(S.puddleBudget(desktop.effective('auto'),false),10);
+assert.equal(S.cinemaBudget(desktop.effective('auto'),false).bloom,false);
+console.log('STORM_ADAPTIVE_STAGE8_PASS');
