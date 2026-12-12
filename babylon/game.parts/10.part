@@ -100,6 +100,10 @@ function frame(){
   if(renderQuality.fpsElapsed>=adaptiveQuality.CHECK_SECONDS){
    renderQuality.fpsElapsed=0;
    const fps=engine.getFps();
+   if(stormQuality){
+    stormQuality.sample(fps);
+    state.graphics.stormTier=stormQuality.effective(renderQuality.mode);
+   }
    const old=renderQuality.scale;
    const next=adaptiveQuality.nextScale(
     fps,old,renderQuality.low,renderQuality.high);
