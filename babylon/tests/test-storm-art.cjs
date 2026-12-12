@@ -70,3 +70,41 @@ assert.equal(reduced.snapshot().active,1);
 for(let i=0;i<150;i++){reduced.update(.1);assert.equal(sun2.intensity,.62);}
 reduced.dispose();assert.equal(observers.size,0);
 console.log('STORM_LIGHTING_STAGE2_PASS');
+
+/* Stage 3: bounded weather pools, no collider or pointer interference. */
+assert.equal(S.weatherBudget('high',false).rain,320);
+assert.equal(S.weatherBudget('high',true).rain,150);
+assert.equal(S.weatherBudget('low',true).rain,80);
+assert.equal(S.weatherBudget('high',false,true).rain,0);
+assert.equal(S.mistPixel(0,0)[3],0);
+assert(S.mistPixel(.5,.5)[3]>0);
+class Vec{constructor(x,y,z){this.set(x,y,z);}set(x,y,z){Object.assign(this,{x,y,z});}}
+class WeatherMesh{constructor(name){this.name=name;this.enabled=true;this.position=new Vec(0,0,0);this.scaling=new Vec(1,1,1);}setEnabled(v){this.enabled=v;}isEnabled(){return this.enabled;}dispose(){this.disposed=true;}}
+const meshes=[];let updates=0;
+function make(name){const mesh=new WeatherMesh(name);meshes.push(mesh);return mesh;}
+class Tex extends DT{dispose(){this.disposed=true;}}
+class Mat extends M{dispose(){this.disposed=true;}}
+const WB={...B,Vector3:Vec,DynamicTexture:Tex,StandardMaterial:Mat,Mesh:{...B.Mesh,BILLBOARDMODE_ALL:7},
+ MeshBuilder:{CreatePlane:make,CreateLineSystem:(name,opt)=>{if(opt.instance){updates++;return opt.instance;}return make(name);}}};
+const wc={target:{x:10,z:10}};mode='high';
+const weather=S.installWeather({B:WB,scene:mockScene,camera:wc,sites:[{x:10,z:10},{x:20,z:20}],quality:()=>mode});
+assert.equal(weather.snapshot().rain,320);
+assert.equal(weather.snapshot().mist,9);
+assert.equal(weather.snapshot().smoke,12);
+assert.equal(meshes.length,22);
+assert(meshes.every(m=>m.isPickable===false&&m.checkCollisions===false));
+for(let i=0;i<30;i++)weather.update(.05);
+assert.equal(meshes.length,22,'Never allocate additional meshes during update');
+assert(updates>0);
+mode='low';for(let i=0;i<9;i++)weather.update(.05);
+assert.equal(weather.snapshot().rain,80);
+assert.equal(weather.snapshot().mist,3);
+assert.equal(weather.snapshot().smoke,4);
+wc.target={x:200,z:200};for(let i=0;i<9;i++)weather.update(.05);
+assert.equal(weather.snapshot().smoke,0);
+weather.dispose();assert(meshes.every(m=>m.disposed));assert.equal(observers.size,0);
+const reducedWeather=S.installWeather({B:WB,scene:mockScene,camera:wc,mobile:true,reducedMotion:true});
+assert.equal(reducedWeather.snapshot().rain,0);
+assert.equal(reducedWeather.snapshot().pool.rain,0);
+reducedWeather.dispose();assert.equal(observers.size,0);
+console.log('STORM_WEATHER_STAGE3_PASS');
