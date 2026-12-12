@@ -54,3 +54,38 @@ assert.equal(ai.decide(unit,{side:'blue',farm:own,dt:.05}).state,'defend');
 own.owner='red';assert.equal(ai.decide(unit,{side:'blue',farm:own,dt:.05}).state,'advance',
  'Cached plans must notice farm capture / loss immediately');
 console.log('BATTLEFIELD_GARRISON_AND_RETASK_PASS');
+
+/* Collective roles on contact; existing cover and explicit orders win. */
+function localGroup(side='blue',cover=false){
+ const h={id:'h',alive:true,x:10,z:10};
+ const bots=Array.from({length:4},(_,i)=>({id:side+i,alive:true,x:100+i*2,z:100,weapon:'Kar98k',suppressed:0}));
+ const enemy={id:'opponent',alive:true,x:151,z:100,weapon:'Kar98k'};
+ const farms=[{id:'neutral',x:200,z:200,owner:null}];
+ const t=T.create({layout:{positions:cover?[{id:'cover',x:101,z:102,cover:1}]:[]},
+  navigation:{free:()=>true,lineOfSight:()=>true},design:{coverAt:()=>cover?1:0}});
+ const o=A.create({hero:h,allies:side==='blue'?[h,...bots]:[h,enemy],
+  enemies:side==='blue'?[enemy]:bots,farms,tactical:t});
+ return {bots,enemy,t,o,step:()=>side==='blue'?o.updateAllies(.05):o.updateEnemies(.05)};
+}
+for(const side of ['blue','red']){
+ const g=localGroup(side),before=g.bots.map(b=>b.x);
+ g.step();
+ let roles=g.o.snapshot().groupRoles;
+ assert.equal(Object.values(roles).filter(r=>r==='front').length,2);
+ assert.equal(Object.values(roles).filter(r=>r==='rear').length,2);
+ assert.equal(roles[g.bots[3].id],'front');
+ assert.equal(roles[g.bots[0].id],'rear');
+ assert(g.bots[3].x>before[3],'Front advances on contact');
+ assert(g.bots[0].x-before[0]<g.bots[3].x-before[3],'Rear does not charge through front');
+ g.enemy.alive=false;g.step();
+ assert.equal(Object.keys(g.o.snapshot().groupRoles).length,0,'No group roles without contact');
+}
+const cg=localGroup('blue',true);cg.step();
+assert(cg.bots.some(b=>b.tacticalState==='take-cover'),'Cover remains available in a group');
+cg.t.setStance('hold',{x:95,z:100});cg.step();
+assert.equal(Object.keys(cg.o.snapshot().groupRoles).length,0,'Hold overrides group roles');
+cg.t.setStance('attack');cg.step();
+assert.equal(Object.keys(cg.o.snapshot().groupRoles).length,0,'Attack overrides group roles');
+const sg=localGroup();sg.bots[0].suppressed=2;sg.step();
+assert(!sg.o.snapshot().groupRoles[sg.bots[0].id],'Suppressed bots keep their individual plan');
+console.log('COLLECTIVE_INFANTRY_ROLES_PASS');
