@@ -149,5 +149,112 @@
    active:lights.filter(l=>l.isEnabled()).length,pool:lights.length,shadowLights:0,
    reducedMotion,sites:valid.length,sunIntensity:sun.intensity})});
  }
- return Object.freeze({PROFILE,skyPixel,weatherEnabled,apply,flashAt,createClock,lightBudget,installLighting});
+ function weatherBudget(mode,mobile,reduced=false){
+  if(reduced)return {rain:0,mist:2,smoke:2};
+  if(mode==='low')return {rain:80,mist:3,smoke:4};
+  if(mobile||mode==='auto')return {rain:150,mist:5,smoke:6};
+  return {rain:320,mist:9,smoke:12};
+ }
+ function mistPixel(u,v){
+  const r=Math.hypot((u-.5)*2,(v-.5)*2);
+  const a=Math.pow(clamp(1-r,0,1),1.6);
+  const cloud=.5*noise(u*6,v*6,6)+.3*noise(u*13,v*13,13)+.2*noise(u*27,v*27,27);
+  return [255,255,255,Math.round(255*a*(.35+.65*cloud))];
+ }
+ function installWeather({B,scene,camera,sites=[],quality=()=>'auto',mobile=false,reducedMotion=false}){
+  if(!B?.MeshBuilder?.CreateLineSystem||!B.MeshBuilder.CreatePlane||!scene?.onBeforeRenderObservable||!camera)
+   throw Error('Missing storm particle dependency');
+  const C=B.Color3.FromHexString;
+  const max=weatherBudget('high',mobile,reducedMotion);
+  const valid=sites.filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.z));
+  const drops=[],lines=[],mist=[],smoke=[],resources=[];
+  let rain=null,observer=null,disposed=false,time=0,refresh=1,selected=[],budget=weatherBudget(quality(),mobile,reducedMotion);
+  let seed=812734;
+  function random(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;}
+  function own(o){resources.push(o);return o;}
+  function center(){return camera.target||camera.position||{x:150,z:150};}
+  function resetDrop(d){d.x=(random()-.5)*58;d.z=(random()-.5)*58;d.y=random()*22;d.speed=19+random()*11;}
+  function setActive(mesh,on){if(mesh.isEnabled()!==on)mesh.setEnabled(on);}
+  function makeCard(name,mat){
+   const mesh=own(B.MeshBuilder.CreatePlane(name,{size:1},scene));
+   mesh.material=mat;mesh.billboardMode=B.Mesh.BILLBOARDMODE_ALL;
+   mesh.isPickable=false;mesh.checkCollisions=false;mesh.applyFog=false;
+   mesh.setEnabled(false);return mesh;
+  }
+  function update(dt){
+   if(disposed)return;
+   dt=clamp(Number.isFinite(dt)?dt:0,0,.1);time+=dt;refresh+=dt;
+   const c=center();
+   if(refresh>=.35){
+    refresh=0;budget=weatherBudget(quality(),mobile,reducedMotion);
+    selected=valid.map(p=>({p,d:Math.hypot(p.x-c.x,p.z-c.z)}))
+     .filter(v=>v.d<48).sort((a,b)=>a.d-b.d).slice(0,3).map(v=>v.p);
+   }
+   for(let i=0;i<drops.length;i++){
+    const d=drops[i],line=lines[i];
+    if(i>=budget.rain){
+     line[0].set(c.x,0,c.z);line[1].set(c.x,0,c.z);continue;
+    }
+    d.y-=d.speed*dt;d.x+=3.8*dt;d.z+=1.2*dt;
+    if(d.y<0||d.x>29||d.z>29){resetDrop(d);d.y=22;}
+    line[0].set(c.x+d.x,d.y,c.z+d.z);
+    line[1].set(c.x+d.x-.16,d.y+.85,c.z+d.z-.05);
+   }
+   if(rain){
+    setActive(rain,budget.rain>0);
+    if(budget.rain>0)B.MeshBuilder.CreateLineSystem('storm-rain',{lines,instance:rain},scene);
+   }
+   for(let i=0;i<mist.length;i++){
+    const mesh=mist[i],on=i<budget.mist;
+    setActive(mesh,on);if(!on)continue;
+    const angle=i*2.399963,drift=reducedMotion?0:time*.045;
+    const radius=13+(i%3)*8;
+    mesh.position.set(c.x+Math.cos(angle+drift)*radius,1.3+(i%3)*.65,c.z+Math.sin(angle+drift)*radius);
+    mesh.scaling.set(21+(i%3)*5,3.8+(i%2)*2,1);
+    mesh.visibility=.22+(i%2)*.07;
+   }
+   for(let i=0;i<smoke.length;i++){
+    const mesh=smoke[i],site=selected[i%Math.max(1,selected.length)],on=i<budget.smoke&&!!site;
+    setActive(mesh,on);if(!on)continue;
+    const age=((reducedMotion?0:time*.14)+Math.floor(i/selected.length)*.27+(i%selected.length)*.11+.12)%1;
+    mesh.position.set(site.x+age*5,1.8+age*10,site.z+age*2);
+    mesh.scaling.set(2.6+age*6,2.4+age*6,1);
+    mesh.visibility=.62*Math.sin(Math.PI*age);
+   }
+  }
+  function dispose(){
+   if(disposed)return;disposed=true;
+   if(observer)scene.onBeforeRenderObservable.remove(observer);
+   for(const resource of resources.reverse())resource.dispose();
+  }
+  try{
+   for(let i=0;i<max.rain;i++){const d={};resetDrop(d);drops.push(d);lines.push([new B.Vector3(0,0,0),new B.Vector3(0,0,0)]);}
+   if(lines.length){
+    rain=own(B.MeshBuilder.CreateLineSystem('storm-rain',{lines,updatable:true},scene));
+    rain.color=C('#b9d1e4');rain.alpha=.42;rain.isPickable=false;
+    rain.checkCollisions=false;rain.alwaysSelectAsActiveMesh=true;rain.applyFog=false;
+   }
+   const size=128,tex=own(new B.DynamicTexture('storm-mist-atlas',{width:size,height:size},scene,false));
+   const ctx=tex.getContext(),img=ctx.createImageData(size,size);
+   for(let y=0;y<size;y++)for(let x=0;x<size;x++)img.data.set(mistPixel(x/(size-1),y/(size-1)),(y*size+x)*4);
+   ctx.putImageData(img,0,0);tex.hasAlpha=true;tex.update(false);
+   function material(name,color){
+    const m=own(new B.StandardMaterial(name,scene));m.disableLighting=true;m.backFaceCulling=false;
+    m.diffuseTexture=tex;m.useAlphaFromDiffuseTexture=true;m.emissiveColor=C(color);
+    m.diffuseColor=C('#000000');m.specularColor=C('#000000');
+    m.disableDepthWrite=true;m.fogEnabled=false;return m;
+   }
+   const mistMat=material('storm-mist-material','#8299aa'),smokeMat=material('storm-smoke-material','#34383e');
+   for(let i=0;i<max.mist;i++)mist.push(makeCard('storm-mist-'+i,mistMat));
+   for(let i=0;i<max.smoke;i++)smoke.push(makeCard('storm-smoke-'+i,smokeMat));
+   observer=scene.onBeforeRenderObservable.add(()=>update(scene.getEngine().getDeltaTime()/1000));
+   scene.onDisposeObservable?.addOnce(dispose);update(0);
+  }catch(error){dispose();throw error;}
+  return Object.freeze({update,dispose,snapshot:()=>({
+   profile:'storm-weather-v3',rain:budget.rain,mist:mist.filter(m=>m.isEnabled()).length,
+   smoke:smoke.filter(m=>m.isEnabled()).length,smokeSites:selected.length,
+   pool:{rain:drops.length,mist:mist.length,smoke:smoke.length},additionalLights:0,
+   textureBytes:128*128*4,reducedMotion,fogType:'layered-billboards'})});
+ }
+ return Object.freeze({PROFILE,skyPixel,weatherEnabled,apply,flashAt,createClock,lightBudget,installLighting,weatherBudget,mistPixel,installWeather});
 });
