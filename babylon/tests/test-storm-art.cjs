@@ -27,3 +27,46 @@ assert.equal(scene.metadata.battlefieldStormArt,report);
 const fallback=S.apply({B:{...B,DynamicTexture:class {constructor(){throw Error('no canvas');}}},scene:{},sun:{},ambient:{},camera});
 assert.equal(fallback.sky,'fallback-clear-color');
 console.log('STORM_ART_STAGE1_PASS');
+
+/* Stage 2: bounded flash envelope and reusable local lights. */
+assert.equal(S.flashAt(-1),0);
+assert.equal(S.flashAt(0),0);
+assert.equal(S.flashAt(.09),1);
+assert(S.flashAt(.2)<1&&S.flashAt(.2)>0);
+assert.equal(S.flashAt(.65),0);
+let clock=S.createClock(),strikes=0,previous=0;
+for(let i=0;i<2000;i++){
+ const current=clock.step(.05).flash;
+ if(current>0&&previous===0)strikes++;
+ assert(current>=0&&current<=1);
+ previous=current;
+}
+assert(strikes>=5&&strikes<=12);
+assert.equal(S.lightBudget('high',true),1);
+assert.equal(S.lightBudget('high',false),2);
+assert.equal(S.lightBudget('auto',false),1);
+assert.equal(S.lightBudget('low',false),1);
+class V{constructor(x,y,z){Object.assign(this,{x,y,z});}}
+class L{constructor(n,p){this.position=p;this.enabled=true;}setEnabled(v){this.enabled=v;}isEnabled(){return this.enabled;}dispose(){this.enabled=false;}}
+let mode='high';const observers=new Set();
+const mockScene={onBeforeRenderObservable:{add:f=>{observers.add(f);return f;},remove:f=>observers.delete(f)},
+ getMaterialByName:()=>null};
+const sun2={intensity:.62},amb2={intensity:.72},cam={target:{x:10,z:10}};
+const install=options=>S.installLighting({B:{...B,Vector3:V,PointLight:L},scene:mockScene,
+ sun:sun2,ambient:amb2,camera:cam,quality:()=>mode,sites:[{x:10,z:10},{x:13,z:10},{x:200,z:200}],...options});
+const lighting=install({});
+assert.equal(lighting.snapshot().active,2);
+mode='low';for(let i=0;i<5;i++)lighting.update(.1);
+assert.equal(lighting.snapshot().active,1);
+cam.target={x:100,z:100};for(let i=0;i<5;i++)lighting.update(.1);
+assert.equal(lighting.snapshot().active,0);
+cam.target={x:10,z:10};mode='high';
+let peak=0;for(let i=0;i<120;i++){lighting.update(.1);peak=Math.max(peak,sun2.intensity);}
+assert(peak>.62&&peak<=1.22+1e-8);
+assert.equal(lighting.snapshot().shadowLights,0);
+lighting.dispose();assert.equal(observers.size,0);assert.equal(sun2.intensity,.62);
+const reduced=install({mobile:true,reducedMotion:true});
+assert.equal(reduced.snapshot().active,1);
+for(let i=0;i<150;i++){reduced.update(.1);assert.equal(sun2.intensity,.62);}
+reduced.dispose();assert.equal(observers.size,0);
+console.log('STORM_LIGHTING_STAGE2_PASS');
