@@ -230,3 +230,50 @@ const quietFire=S.installFire({B:WB,scene:mockScene,camera:fc,sites:fsites,quali
 assert.equal(quietFire.snapshot().pool.sparks,0);assert.equal(quietFire.snapshot().flames,4);
 quietFire.dispose();assert.equal(observers.size,0);
 console.log('STORM_FIRE_STAGE6_PASS');
+
+/* Stage 7: one shared reflection target, local allowlist, dynamic quality rollback. */
+assert.equal(S.cinemaBudget('high',false).mirror,256);
+assert.equal(S.cinemaBudget('high',true).mirror,0);
+assert.equal(S.cinemaBudget('auto',false).bloom,false);
+assert.equal(S.cinemaBudget('low',false).bloom,false);
+const nearCity={name:'storm-city-batch-0',position:{x:1,z:2}};
+const nearFire={name:'storm-flame-1',position:{x:2,z:3}};
+const nearBtr={name:'Object_2',parent:{name:'real-btr-1'},position:{x:3,z:4}};
+const farCity={name:'storm-city-batch-1',position:{x:100,z:100}};
+const hiddenCity={name:'storm-city-batch-2',isVisible:false,position:{x:1,z:1}};
+const waterMesh={name:'storm-puddle-0',position:{x:0,z:0}};
+const list=[nearCity,nearFire,nearBtr,farCity,hiddenCity,waterMesh];
+assert.deepEqual(S.reflectionList(list,{x:0,z:0},24),[nearCity,nearFire,nearBtr]);
+assert.deepEqual(S.reflectionList(list,{x:0,z:0},1),[nearCity]);
+const mirrors=[],pipelines=[];
+class Mirror{constructor(name,size){this.size=size;mirrors.push(this);}dispose(){this.disposed=true;}}
+class Plane{constructor(a,b,c,d){Object.assign(this,{a,b,c,d});}}
+class Pipeline{constructor(){pipelines.push(this);}dispose(){this.disposed=true;}}
+const CB={...B,MirrorTexture:Mirror,Plane,DefaultRenderingPipeline:Pipeline,Texture:{PROJECTION_MODE:4}};
+const puddle={reflectionTexture:null};
+const cinemaScene={...mockScene,meshes:list,imageProcessingConfiguration:{vignetteEnabled:false,vignetteWeight:1},
+ getMaterialByName:n=>n==='storm-puddle-material'?puddle:null};
+mode='high';
+const cinema=S.installCinema({B:CB,scene:cinemaScene,camera:{target:{x:0,z:0}},quality:()=>mode});
+assert.equal(cinema.snapshot().reflectionResolution,256);
+assert.equal(cinema.snapshot().reflectedMeshes,3);
+assert.equal(cinema.snapshot().bloom,true);
+assert.equal(cinema.snapshot().reflectionEveryFrames,2);
+assert.equal(mirrors[0].mirrorPlane.d,.18);
+assert.equal(puddle.reflectionTexture,mirrors[0]);
+for(let i=0;i<60;i++)cinema.update(.05);
+assert.equal(mirrors.length,1);assert.equal(pipelines.length,1);
+mode='low';cinema.update(.05);
+assert.equal(puddle.reflectionTexture,null);assert(mirrors[0].disposed&&pipelines[0].disposed);
+assert.equal(cinema.snapshot().bloom,false);assert.equal(cinema.snapshot().realTimeReflection,false);
+mode='high';cinema.update(.05);assert.equal(mirrors.length,2);
+cinema.dispose();assert.equal(observers.size,0);assert.equal(puddle.reflectionTexture,null);
+assert.equal(cinemaScene.imageProcessingConfiguration.vignetteEnabled,false);
+const phone=S.installCinema({B:CB,scene:cinemaScene,camera:{target:{x:0,z:0}},quality:()=>mode,mobile:true});
+assert.equal(phone.snapshot().realTimeReflection,false);assert.equal(phone.snapshot().bloom,false);
+assert.equal(mirrors.length,2);phone.dispose();
+const failed=S.installCinema({B:{...CB,MirrorTexture:class{constructor(){throw Error('unsupported');}}},
+ scene:cinemaScene,camera:{target:{x:0,z:0}},quality:()=>mode});
+assert.equal(failed.snapshot().realTimeReflection,false);assert(failed.snapshot().reflectionError.includes('unsupported'));
+assert.equal(failed.snapshot().bloom,true);failed.dispose();assert.equal(observers.size,0);
+console.log('STORM_CINEMA_STAGE7_PASS');
