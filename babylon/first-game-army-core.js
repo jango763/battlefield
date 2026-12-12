@@ -26,6 +26,8 @@
   const botSpeed=new WeakMap(),requested=new Set();
   const groupRoles=new Map();
   const GROUP_RADIUS=10, REAR_GAP=4;
+  const WOUND_ENTER=.35, WOUND_EXIT=.70, RECOVERY_RATE=.03, RECOVERY_CLEARANCE=35;
+  const recovering=new Map();
   let ticks=0;
   const toUnit=(side)=>side==='blue'?allies.slice(1):enemies;
   const teamOf=(u)=>u===hero||allies.includes(u)?'blue':'red';
@@ -120,15 +122,55 @@
    }
    return near;
   }
+  // Match the original game's low-health hysteresis. Only autonomous
+  // infantry and escorts participate; player and assigned crews are exempt.
+  function updateRecovery(side,dt){
+   for(const u of toUnit(side)){
+    if(!u.alive||support?.assignment(u)||!Number.isFinite(u.hp)||
+      !Number.isFinite(u.maxHp)||u.maxHp<=0||u.hp<=0){
+     recovering.delete(u);continue;
+    }
+    let entry=recovering.get(u);
+    if(u.hp>=u.maxHp*WOUND_EXIT){
+     if(entry){recovering.delete(u);botSpeed.delete(u);}
+     continue;
+    }
+    if(!entry&&u.hp<u.maxHp*WOUND_ENTER){
+     const home=u.spawn&&Number.isFinite(u.spawn.x)&&Number.isFinite(u.spawn.z)?
+      {x:u.spawn.x,z:u.spawn.z}:{x:u.x,z:side==='blue'?25:275};
+     const fallback={x:clamp(home.x,1,SIZE-1),z:clamp(home.z,1,SIZE-1)};
+     const goal=navigation?navigation.nearestFree(fallback):fallback;
+     entry={goal};recovering.set(u,entry);
+     guardSlots.delete(u);groupRoles.delete(u);goalCache.delete(u);
+     botSpeed.delete(u);tactical?.release?.(u);
+    }
+    if(!entry)continue;
+    // Regenerate only outside nearby visible contact and suppression.
+    // Use fractional max HP so the timing is independent of faction HP.
+    if(!(u.suppressed>0)&&!soldierThreat(u,opposite(side),RECOVERY_CLEARANCE)){
+     u.hp=Math.min(u.maxHp*WOUND_EXIT,u.hp+u.maxHp*RECOVERY_RATE*dt);
+     if(u.hp>=u.maxHp*WOUND_EXIT-1e-8){
+      u.hp=u.maxHp*WOUND_EXIT;recovering.delete(u);botSpeed.delete(u);
+     }
+    }
+   }
+  }
+  function moveRecovering(u,dt,moved){
+   const state=recovering.get(u);
+   if(!state)return false;
+   u.tacticalState='recover';
+   if(state.goal&&advance(u,state.goal,INFANTRY_SPEED*.65,dt,1))moved.add(u);
+   return true;
+  }
   function reconcileGuards(){
    for(const [u] of guardSlots){
-    if(support?.assignment(u)||!u.alive||!allies.includes(u)||!hero.alive||dist(u,hero)>FOLLOW_DROP)
+    if(support?.assignment(u)||recovering.has(u)||!u.alive||!allies.includes(u)||!hero.alive||dist(u,hero)>FOLLOW_DROP)
      guardSlots.delete(u);
    }
    if(!hero.alive)return;
    // Magnet recruitment replicates the first Three.js game: ONLY nearby
    // uncommitted allies join the six-person escort. Others remain autonomous.
-   const available=allies.slice(1).filter(u=>u.alive&&!support?.assignment(u)&&!guardSlots.has(u)&&
+   const available=allies.slice(1).filter(u=>u.alive&&!support?.assignment(u)&&!recovering.has(u)&&!guardSlots.has(u)&&
     dist(u,hero)<FOLLOW_RECRUIT).sort((a,b)=>dist(a,hero)-dist(b,hero));
    for(const u of available){
     if(guardSlots.size>=MAX_GUARDS)break;
@@ -192,7 +234,7 @@
    const owned=farms.filter(f=>f.owner===side&&(f.id!=='center'||centralOpen()));
    if(owned.length&&candidates.length&&!forcedAttack){
     const independent=toUnit(side).filter(v=>v.alive&&!support?.assignment(v)&&
-     !guardSlots.has(v));
+     !recovering.has(v)&&!guardSlots.has(v));
     const defenderCount=Math.min(owned.length,Math.floor(independent.length/3));
     const rank=independent.indexOf(u);
     if(rank>=0&&rank<defenderCount)return owned[rank];
@@ -219,7 +261,7 @@
    const team=toUnit(side);
    for(const u of team)groupRoles.delete(u);
    if(!tactical||(side==='blue'&&tactical.snapshot().stance!=='auto'))return;
-   const available=team.filter(u=>u.alive&&!guardSlots.has(u)&&!support?.assignment(u)&&
+   const available=team.filter(u=>u.alive&&!recovering.has(u)&&!guardSlots.has(u)&&!support?.assignment(u)&&
     !(u.suppressed>0)&&objective(u,side)?.owner!==side);
    const contacts=new Map();
    for(const u of available){
@@ -254,6 +296,7 @@
    if(!u.alive)return;
    const job=support?.assignment(u);
    if(job){if(advance(u,job.seat,INFANTRY_SPEED,dt,.25))moved.add(u);return;}
+   if(moveRecovering(u,dt,moved))return;
    const enemy=soldierThreat(u,opposite(side));
    if(tactical){
     const farm=objective(u,side);if(farm)goalCache.set(u,farm.id);
@@ -286,6 +329,7 @@
   function updateAllies(dt){
    if(!Number.isFinite(dt)||dt<0||dt>.2)throw Error('Invalid first-game army delta');
    const moved=new Set();
+   updateRecovery('blue',dt);
    reconcileGuards();
    updateHero(dt,moved);
    assignGroupRoles('blue');
@@ -321,6 +365,7 @@
   function updateEnemies(dt){
    if(!Number.isFinite(dt)||dt<0||dt>.2)throw Error('Invalid enemy army delta');
    const moved=new Set();
+   updateRecovery('red',dt);
    assignGroupRoles('red');
    for(const u of enemies)moveAutonomous(u,'red',dt,moved);
    finishMovement(enemies,dt,moved);
@@ -335,7 +380,7 @@
     guards:[...guardSlots].filter(([u])=>u.alive).map(([u,slot])=>({id:u.id,slot})),
     autonomousBlue:allies.slice(1).filter(u=>u.alive&&!guardSlots.has(u)).length,
     autonomousRed:enemies.filter(u=>u.alive).length,
-    goals,groupRoles:Object.fromEntries([...groupRoles].filter(([u])=>u.alive&&!guardSlots.has(u)&&!support?.assignment(u)).map(([u,g])=>[u.id,g.role])),ticks};
+    goals,recovering:[...recovering.keys()].filter(u=>u.alive).map(u=>u.id),groupRoles:Object.fromEntries([...groupRoles].filter(([u])=>u.alive&&!guardSlots.has(u)&&!support?.assignment(u)).map(([u,g])=>[u.id,g.role])),ticks};
   }
   return Object.freeze({setMovement,clearMovement,setDestination,
    clearDestination,updateAllies,updateEnemies,snapshot});
