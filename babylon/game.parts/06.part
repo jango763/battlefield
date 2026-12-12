@@ -78,7 +78,7 @@ function setup(scenarioName){
  });
  if(scenario==='squads'){
   replenisher=replenishment.create({allies,enemies,hero:allies[0],
-   maxAlivePerSide:REINFORCEMENT_LIMIT});
+   maxAlivePerSide:REINFORCEMENT_LIMIT,heroReturnSeconds:4});
   state.reinforcements=replenisher.snapshot();
  }else state.reinforcements=null;
  actors=new Map();
