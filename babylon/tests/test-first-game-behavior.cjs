@@ -77,7 +77,14 @@ g.updateAllies(.05);
 assert.equal(g.snapshot().mode,'semicircle','Combat formation must change to arc');
 foe.alive=false;
 g.updateAllies(.05);
-assert.equal(g.snapshot().mode,'turtle','Return to calm turtle after fighting');
+assert.equal(g.snapshot().mode,'semicircle','Brief loss of contact must not reset formation');
+for(let i=0;i<36;i++)g.updateAllies(.05);
+assert.equal(g.snapshot().mode,'semicircle','Retain the arc for 1.9 simulated seconds');
+g.updateAllies(.05);
+assert.equal(g.snapshot().mode,'turtle','Return to calm turtle after contact memory expires');
+for(let i=0;i<8;i++)g.updateAllies(.05);
+assert.equal(g.snapshot().formation.blend,0,'Complete the smooth return to turtle');
+
 // Independent enemy objective selection: no global hero-chasing until contact.
 const redBattle=createBattle({random:()=>.99});
 const redHero=redBattle.addUnit({id:'h',team:'ally',x:150,z:27});
@@ -99,3 +106,41 @@ console.log('BATTLEFIELD_FIRST_GAME_PARITY_STATIC_OK',{
  escortSlots:6,freeBlueBots:'independent',redAI:'independent farm objectives',
  formation:'turtle/semicircle',reuseOldWeapons:true
 });
+
+/* Formation stability: bounded rotation, smooth morph and contact memory. */
+function formationFixture(){
+ const h={id:'fh',x:150,z:150,alive:true};
+ const bots=Array.from({length:6},(_,i)=>({id:'f'+i,x:150+(i%3-1)*2.45,z:153.6+Math.floor(i/3)*2.9,alive:true}));
+ const enemy={id:'fe',x:150,z:175,alive:false};
+ const o=army.create({hero:h,allies:[h,...bots],enemies:[enemy],farms:[{id:'far',x:260,z:260,owner:'red'}]});
+ o.updateAllies(.05);
+ return {h,bots,enemy,o};
+}
+const ff=formationFixture();
+const ss=Object.fromEntries(ff.o.snapshot().guards.map(v=>[v.id,v.slot]));
+ff.enemy.alive=true;ff.o.updateAllies(.05);
+assert.equal(ff.o.snapshot().mode,'semicircle');
+assert(ff.o.snapshot().formation.blend>0&&ff.o.snapshot().formation.blend<1,'Formation shape does not snap');
+for(let i=0;i<8;i++)ff.o.updateAllies(.05);
+assert.equal(ff.o.snapshot().formation.blend,1);
+ff.enemy.z=125;
+const prevAngle=ff.o.snapshot().formation.angle;
+ff.o.updateAllies(.05);
+const nextAngle=ff.o.snapshot().formation.angle;
+assert(Math.abs(Math.atan2(Math.sin(nextAngle-prevAngle),Math.cos(nextAngle-prevAngle)))<=.250001,'No instant half-turn');
+ff.enemy.alive=false;
+for(let i=0;i<10;i++)ff.o.updateAllies(.05);
+ff.enemy.alive=true;ff.o.updateAllies(.05);
+assert.equal(ff.o.snapshot().formation.hold,1.9,'Renewed contact refreshes timer');
+ff.enemy.alive=false;
+ff.o.updateAllies(.1);
+assert(Math.abs(ff.o.snapshot().formation.hold-1.8)<1e-8,'Timer uses simulation seconds');
+for(const v of ff.o.snapshot().guards)assert.equal(v.slot,ss[v.id],'Threat direction does not shuffle slots');
+ff.h.alive=false;ff.o.updateAllies(.05);
+assert.equal(ff.o.snapshot().mode,'turtle');
+assert.equal(ff.o.snapshot().formation.hold,0);
+assert.equal(ff.o.snapshot().aliveGuards,0);
+const turn=formationFixture();
+turn.o.setMovement(1,0);turn.o.updateAllies(.05);
+assert(Math.abs(turn.o.snapshot().formation.angle-.25)<1e-8,'Hero movement also turns escort gradually');
+console.log('FORMATION_STABILITY_PASS');
