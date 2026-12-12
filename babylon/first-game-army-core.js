@@ -12,6 +12,7 @@
  'use strict';
  const SIZE=300, HERO_SPEED=9, INFANTRY_SPEED=10, MAGNET_SPEED=16;
  const MAX_GUARDS=6, ENEMY_ALERT=55, FOLLOW_RECRUIT=14, FOLLOW_DROP=32;
+ const BOT_ACCEL=6, BOT_BRAKE=10, BOT_SPACING=1.2, BOT_SEPARATION_RATE=3;
  const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
  const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
  function create({hero,allies,enemies,farms,centralOpen=()=>false,onArrive=()=>{},navigation=null,support=null,tactical=null}={}){
@@ -22,6 +23,7 @@
   let threat=null,mode='turtle',arrivalCount=0;
   const guardSlots=new Map(),guardOrder=[1,0,2,4,3,5];
   const goalCache=new Map();
+  const botSpeed=new WeakMap(),requested=new Set();
   let ticks=0;
   const toUnit=(side)=>side==='blue'?allies.slice(1):enemies;
   const teamOf=(u)=>u===hero||allies.includes(u)?'blue':'red';
@@ -47,6 +49,16 @@
   function clearDestination(){destination=null}
   function advance(u,point,speed,dt,stop=.3){
    speed*=u.suppressed>0?.6:1;
+   const d0=dist(u,point);
+   if(u!==hero&&!support?.assignment(u)){
+    requested.add(u);
+    // Preserve the navigation route; smooth speed, not collision geometry.
+    const previous=botSpeed.get(u)||0;
+    const target=Math.min(speed,Math.max(0,d0-stop)*6);
+    speed=previous+(target-previous)*(1-Math.exp(-dt*(target>previous?BOT_ACCEL:BOT_BRAKE)));
+    botSpeed.set(u,speed);
+    if(d0<=stop||speed<.001){botSpeed.delete(u);return false;}
+   }
    if(navigation)return navigation.follow(u,point,speed,dt,stop);
    const dx=point.x-u.x,dz=point.z-u.z,d=Math.hypot(dx,dz);
    if(d<=stop)return false;
@@ -55,6 +67,47 @@
    u.x=clamp(u.x+dx/d*amount,1,SIZE-1);
    u.z=clamp(u.z+dz/d*amount,1,SIZE-1);
    return true;
+  }
+  // Pairwise friendly spacing, like the first game. Never displace the player
+  // or assigned weapon crews, and use swept navigation for every correction.
+  function separate(team,dt,moved){
+   const living=team.filter(u=>u.alive);
+   const fixed=new Set(living.filter(u=>u===hero||support?.assignment(u)));
+   const corrections=new Map();
+   function add(u,x,z){
+    if(fixed.has(u))return;
+    const p=corrections.get(u)||{x:0,z:0};
+    p.x+=x;p.z+=z;corrections.set(u,p);
+   }
+   for(let i=0;i<living.length;i++)for(let j=i+1;j<living.length;j++){
+    const a=living[i],b=living[j];
+    if(fixed.has(a)&&fixed.has(b))continue;
+    let dx=a.x-b.x,dz=a.z-b.z;
+    const d=Math.hypot(dx,dz);
+    if(d>=BOT_SPACING)continue;
+    // Deterministic direction for exact overlap (e.g. simultaneous spawn).
+    if(d<1e-6){dx=1;dz=0;}else{dx/=d;dz/=d;}
+    const amount=Math.min(BOT_SPACING-d,BOT_SEPARATION_RATE*dt);
+    const wa=fixed.has(b)?1:.5,wb=fixed.has(a)?1:.5;
+    add(a,dx*amount*wa,dz*amount*wa);
+    add(b,-dx*amount*wb,-dz*amount*wb);
+   }
+   for(const [u,p] of corrections){
+    const len=Math.hypot(p.x,p.z);
+    if(len<.001)continue;
+    const scale=Math.min(1,BOT_SEPARATION_RATE*dt/len);
+    const x=u.x,z=u.z;
+    if(navigation)navigation.slide(u,p.x*scale,p.z*scale);
+    else {u.x=clamp(x+p.x*scale,1,SIZE-1);u.z=clamp(z+p.z*scale,1,SIZE-1);}
+    if(Math.hypot(u.x-x,u.z-z)>.001)moved.add(u);
+   }
+  }
+  function finishMovement(team,dt,moved){
+   for(const u of team){
+    if(!u.alive||!requested.has(u)||support?.assignment(u))botSpeed.delete(u);
+    requested.delete(u);
+   }
+   separate(team,dt,moved);
   }
   function soldierThreat(u,other,range=ENEMY_ALERT){
    let near=null,d=range;
@@ -213,6 +266,7 @@
      if(advance(u,target,speed,dt,.6))moved.add(u);
     }else moveAutonomous(u,'blue',dt,moved);
    }
+   finishMovement(allies,dt,moved);
    ticks++;
    return moved;
   }
@@ -220,6 +274,7 @@
    if(!Number.isFinite(dt)||dt<0||dt>.2)throw Error('Invalid enemy army delta');
    const moved=new Set();
    for(const u of enemies)moveAutonomous(u,'red',dt,moved);
+   finishMovement(enemies,dt,moved);
    return moved;
   }
   function snapshot(){
