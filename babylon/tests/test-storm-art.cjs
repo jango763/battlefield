@@ -152,3 +152,43 @@ assert.equal(earth.specularColor,'old');
 assert(wetMeshes.every(m=>m.disposed));
 assert.equal(observers.size,0);
 console.log('STORM_WET_GROUND_STAGE4_PASS');
+
+/* Stage 5: exact map/scene coordinates and existing-footprint geometry. */
+const transform={toScene:(x,z,y=0)=>({x:x-150,y,z:z-150})};
+const converted=S.sceneSites([{id:'wreck',x:125,z:111}],transform)[0];
+assert.equal(converted.x,-25);assert.equal(converted.z,-39);assert.equal(converted.id,'wreck');
+const cityMap={farms:[{id:'one',x:70,z:95}]};
+const cityObs=[{type:'barn',x:76,z:95,hw:2.5,hd:3.5},{type:'farm-building',x:68,z:95,hw:4.5,hd:3.5},
+ {type:'libya-village-wall',x:166,z:64,hw:4.3,hd:3.7}];
+const city= S.cityPlans(cityMap,cityObs);
+assert.equal(city.length,3);
+assert(city.every(p=>p.w>3&&p.d>3));
+for(const p of city){
+ const parts=S.cityPieces(p);
+ assert(parts.length>30);
+ assert.deepEqual(parts,S.cityPieces(p),'Deterministic authored geometry');
+ for(const part of parts){
+  assert(Number.isFinite(part.x+part.y+part.z+part.w+part.h+part.d));
+  assert(part.w>0&&part.h>0&&part.d>0);
+  const rx=Math.abs(Math.cos(part.ry))*part.w/2+Math.abs(Math.sin(part.ry))*part.d/2+Math.abs(Math.sin(part.rz))*part.h/2;
+  const rz=Math.abs(Math.sin(part.ry))*part.w/2+Math.abs(Math.cos(part.ry))*part.d/2+Math.abs(Math.sin(part.rz))*part.h/2;
+  assert(Math.abs(part.x-p.x)+rx<=p.w/2+.001,'X bound '+p.id+' '+JSON.stringify(part));
+  assert(Math.abs(part.z-p.z)+rz<=p.d/2+.001,'Z bound '+p.id+' '+JSON.stringify(part));
+ }
+}
+const originalBarn={name:'farm-barn-one',isVisible:true};
+const originalVillage={name:'libya-adobe-body-0',isVisible:true};
+const playerMesh={name:'hero',isVisible:true};
+const cityScene={meshes:[originalBarn,originalVillage,playerMesh]};
+const cityMeshes=[];
+const cityB={...WB,MeshBuilder:{CreateBox:name=>{const m=new WeatherMesh(name);m.rotation={y:0,z:0};cityMeshes.push(m);return m;}}};
+const cityReport=S.installCity({B:cityB,scene:cityScene,world:{...transform,obstacles:cityObs},map:cityMap});
+assert.equal(cityReport.buildings,3);
+assert.equal(cityReport.collidersAdded,0);
+assert.equal(cityObs.length,3);
+assert.equal(originalBarn.isVisible,false);
+assert.equal(originalVillage.isVisible,false);
+assert.equal(playerMesh.isVisible,true);
+assert(cityMeshes.every(m=>!m.isPickable&&!m.checkCollisions));
+assert(cityMeshes.some(m=>m.position.x<0));
+console.log('STORM_CITY_STAGE5_PASS');
