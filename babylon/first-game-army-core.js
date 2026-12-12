@@ -24,6 +24,8 @@
   const guardSlots=new Map(),guardOrder=[1,0,2,4,3,5];
   const goalCache=new Map();
   const botSpeed=new WeakMap(),requested=new Set();
+  const groupRoles=new Map();
+  const GROUP_RADIUS=10, REAR_GAP=4;
   let ticks=0;
   const toUnit=(side)=>side==='blue'?allies.slice(1):enemies;
   const teamOf=(u)=>u===hero||allies.includes(u)?'blue':'red';
@@ -212,6 +214,42 @@
    for(const c of String(str??''))h=Math.imul(h^c.charCodeAt(0),16777619)|0;
    return h;
   }
+  // Local group roles apply during contact only; individual cover and orders win.
+  function assignGroupRoles(side){
+   const team=toUnit(side);
+   for(const u of team)groupRoles.delete(u);
+   if(!tactical||(side==='blue'&&tactical.snapshot().stance!=='auto'))return;
+   const available=team.filter(u=>u.alive&&!guardSlots.has(u)&&!support?.assignment(u)&&
+    !(u.suppressed>0)&&objective(u,side)?.owner!==side);
+   const contacts=new Map();
+   for(const u of available){
+    const enemy=soldierThreat(u,opposite(side));
+    if(enemy)contacts.set(u,enemy);
+   }
+   const remaining=new Set(contacts.keys());
+   for(const seed of contacts.keys()){
+    if(!remaining.has(seed))continue;
+    const enemy=contacts.get(seed);
+    const group=[...remaining].filter(u=>contacts.get(u)===enemy&&dist(seed,u)<=GROUP_RADIUS);
+    if(group.length<3)continue;
+    for(const u of group)remaining.delete(u);
+    const cx=group.reduce((v,u)=>v+u.x,0)/group.length;
+    const cz=group.reduce((v,u)=>v+u.z,0)/group.length;
+    const dx=enemy.x-cx,dz=enemy.z-cz,len=Math.hypot(dx,dz);
+    if(len<.01)continue;
+    const fx=dx/len,fz=dz/len;
+    const projection=u=>(u.x-cx)*fx+(u.z-cz)*fz;
+    group.sort((a,b)=>projection(b)-projection(a)||String(a.id).localeCompare(String(b.id)));
+    const fronts=group.slice(0,Math.ceil(group.length/2));
+    const frontLine=fronts.reduce((v,u)=>v+projection(u),0)/fronts.length;
+    for(const u of group){
+     const isFront=fronts.includes(u);
+     const offset=frontLine-REAR_GAP-projection(u);
+     groupRoles.set(u,{role:isFront?'front':'rear',enemy,
+      goal:isFront?null:{x:u.x+fx*offset,z:u.z+fz*offset}});
+    }
+   }
+  }
   function moveAutonomous(u,side,dt,moved){
    if(!u.alive)return;
    const job=support?.assignment(u);
@@ -220,6 +258,15 @@
    if(tactical){
     const farm=objective(u,side);if(farm)goalCache.set(u,farm.id);
     const plan=tactical.decide(u,{side,enemy,farm,dt});
+    const group=groupRoles.get(u);
+    if(group?.role==='rear'&&group.enemy===enemy&&enemy?.alive&&
+      (plan.state==='attack'||plan.state==='engage')&&farm?.owner!==side){
+     const goal=group.goal;
+     if(!navigation||navigation.free(goal)){
+      if(dist(u,goal)>1.2&&advance(u,goal,INFANTRY_SPEED*.7,dt,1.2))moved.add(u);
+      return;
+     }
+    }
     if(plan.goal&&advance(u,plan.goal,INFANTRY_SPEED*plan.speed,dt,plan.stop))moved.add(u);
     return;
    }
@@ -241,6 +288,7 @@
    const moved=new Set();
    reconcileGuards();
    updateHero(dt,moved);
+   assignGroupRoles('blue');
    threat=soldierThreat(hero,enemies,27);
    if(!threat){
     for(const [u] of guardSlots){
@@ -273,6 +321,7 @@
   function updateEnemies(dt){
    if(!Number.isFinite(dt)||dt<0||dt>.2)throw Error('Invalid enemy army delta');
    const moved=new Set();
+   assignGroupRoles('red');
    for(const u of enemies)moveAutonomous(u,'red',dt,moved);
    finishMovement(enemies,dt,moved);
    return moved;
@@ -286,7 +335,7 @@
     guards:[...guardSlots].filter(([u])=>u.alive).map(([u,slot])=>({id:u.id,slot})),
     autonomousBlue:allies.slice(1).filter(u=>u.alive&&!guardSlots.has(u)).length,
     autonomousRed:enemies.filter(u=>u.alive).length,
-    goals,ticks};
+    goals,groupRoles:Object.fromEntries([...groupRoles].filter(([u])=>u.alive&&!guardSlots.has(u)&&!support?.assignment(u)).map(([u,g])=>[u.id,g.role])),ticks};
   }
   return Object.freeze({setMovement,clearMovement,setDestination,
    clearDestination,updateAllies,updateEnemies,snapshot});
