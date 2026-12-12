@@ -120,6 +120,9 @@ button:disabled{opacity:.5;cursor:default}
  .battle-active #heading{right:auto;max-width:calc(100vw - 115px)}
  .battle-active #footer{display:none}
 }
+/* Player-facing HUD: keep developer diagnostics out of the battlefield. */
+body.battle-active #heading h1,body.battle-active #heading small,body.battle-active #graphics-tag,body.battle-active #footer,body.battle-active #loading{display:none!important}
+#panel #event{min-height:0}#panel details{margin-top:7px}
 </style>
 <script src="https://cdn.babylonjs.com/babylon.js"></script>
 <script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script>
@@ -139,39 +142,14 @@ button:disabled{opacity:.5;cursor:default}
 </head>
 <body>
 <div id="battlefield-brief" role="dialog" aria-label="Заставка и правила карты Перекрёсток" aria-modal="true">
- <header class="brief-head"><h2>КАРТА «ПЕРЕКРЁСТОК» · 300 × 300</h2>
- <p>Вермахт (красные) против британцев (синие). Перед боем изучите карту и экономику — заставка закрывается только по кнопке «В бой».</p></header>
+ <header class="brief-head"><h2>BATTLEFIELD · STORM</h2><p>Перекрёсток</p></header>
  <div class="brief-layout">
-  <div>
-   <a href="./map-loading-schematic.svg" target="_blank" rel="noopener" aria-label="Открыть схему карты крупно">
-    <img class="brief-map" src="./map-loading-schematic.svg" alt="Схема поля боя 300 на 300: южная и северная базы, четыре обычные фермы, центральная богатая ферма, семь ДОТов и три подбитых БТР"/>
-   </a>
-   <p class="brief-tip">Нажмите на карту для увеличения. Оригинал утверждённого иллюстрированного чертежа сохранён отдельно в библиотеке Battlefield.</p>
-  </div>
+  <a href="./map-loading-schematic.svg" target="_blank" rel="noopener" aria-label="Увеличить карту"><img class="brief-map" src="./map-loading-schematic.svg" alt="Карта боя"></a>
   <aside class="brief-content">
-   <h3>🇬🇧 Британцы 🔵 против Вермахта 🔴</h3><p><b>Подкрепления каждые 1,4 секунды. Не более 8 бойцов на сторону одновременно.</b> Южная синяя база — британская; северная красная — база Вермахта.</p>
-   <p>У каждой стороны главная база и две фермы. Пятая, самая богатая, находится строго в центре. Три ДОТа держат центр, ещё по два прикрывают подходы к базам. Разбитая колонна из трёх БТР служит ориентиром и укрытием.</p>
-   <p style="font-weight:700;color:#ffe39f;border:1px solid #b8954a;border-radius:8px;padding:10px">
-    <span aria-label="центральная точка закрыта">🔒 ЦЕНТР ЗАКРЫТ В НАЧАЛЕ БОЯ.</span>
-    После гибели первого бота с любой стороны начинается обратный отсчёт 05:00.
-    По истечении пяти минут центральная ферма открывается для захвата. Гибель героя не запускает таймер.
-    Во время паузы отсчёт останавливается.
-   </p>
-   <h3>Золото — правила первого проекта</h3>
-   <table><thead><tr><th>Событие</th><th>Золото</th></tr></thead>
-   <tbody>
-    <tr><td>Начальная казна армии</td><td>560</td></tr>
-    <tr><td>Личные деньги героя</td><td>150</td></tr>
-    <tr><td>Захват точки за 5 секунд</td><td>+50</td></tr>
-    <tr><td>Обычная ферма / 5 секунд</td><td>+25</td></tr>
-    <tr><td>Богатая ферма / 5 секунд (после открытия)</td><td>+125</td></tr>
-    <tr><td>Уничтожение бойца</td><td>+15</td></tr>
-    <tr><td>Уничтожение бронированного</td><td>+30</td></tr>
-   </tbody></table>
-   <p>Непрерывная битва: войска постепенно прибывают с обеих баз, погибшие заменяются подкреплениями. На поле одновременно не более 8 бойцов каждой стороны (16 всего), чтобы сохранить скорость на iPhone. Шесть ближайших бойцов могут присоединиться к герою; остальные действуют самостоятельно и захватывают объекты. Объединённая экспериментальная сцена: американский герой, оригинальный Jakeli и утверждённый немецкий боец подключаются из сохранённых GLB без замены облика. У Jakeli ещё не пройдена проверка деформации скелета и хвата оружия — до этого финальный выпуск заблокирован. Три слота Командос ожидают согласованного исходника. Источники Danoob и Fab не подменяются другими моделями. <a href="./allied-model-review.html" target="_blank" rel="noopener" style="color:#e5d49c">Открыть выбранные модели авторов</a>. Герой занимает отдельное зарезервированное место среди восьми британских бойцов. После гибели солдата его место вновь займёт подкрепление, прибывающее с базы. Бой не ограничен 24 появлениями.</p>
-   <div id="brief-progress" role="status" aria-live="polite">Загружаем Battlefield…</div>
-   <button id="enter-game" type="button" disabled>Загрузка бойцов…</button>
-   <p class="brief-tip">Старт боя — только по нажатию. Можно спокойно дочитать схему, даже если игра уже загрузилась.</p>
+   <h3>В бой</h3>
+   <p>Джойстик — движение. Огонь — выбор ближайшей цели. Захватывайте точки вместе с отрядом.</p>
+   <div id="brief-progress" role="status" aria-live="polite">Загрузка…</div>
+   <button id="enter-game" type="button" disabled>Загрузка…</button>
   </aside>
  </div>
 </div>
@@ -189,20 +167,10 @@ button:disabled{opacity:.5;cursor:default}
 <button id="order-attack" aria-pressed="false" disabled>Атака</button>
 <button id="fight" disabled>▶ Играть</button>
 </div>
-<h2>Графика и производительность</h2>
-<div class="row"><button id="view-focus" type="button" aria-pressed="false" aria-label="Переключить крупный план бойцов" title="Меняет только поле зрения, не положение камеры">Обзор: поле</button><button id="quality-cycle" type="button" aria-label="Переключить качество графики" title="Меняет разрешение и нагрузку графических эффектов">Качество: Авто</button></div>
-<p class="note">«Обзор: боец» делает солдат крупнее на экране, сохраняя высоту и направление камеры. «Обзор: поле» показывает больше местности. Авто подстраивает разрешение под устройство. Коллизии, игровая экономика и анимации не меняются.</p>
-<h2>Самостоятельная армия</h2>
+<h2>Графика</h2>
+<div class="row"><button id="view-focus" type="button" aria-pressed="false">Обзор: поле</button><button id="quality-cycle" type="button">Качество: Авто</button></div>
+<h2>Армия</h2>
 <div class="row"><button data-stance="auto" aria-pressed="true">Авто</button><button data-stance="hold" aria-pressed="false">Оборона</button><button data-stance="attack" aria-pressed="false">Атака</button></div>
-<h2>Огневая поддержка</h2>
-<p class="note">Расчёт — 2 бойца. Потеря расчёта останавливает огонь; свободные бойцы заменяют погибших.</p>
-<table aria-label="Характеристики стационарного оружия"><tr><th>Оружие</th><th>Дальность</th><th>Сектор</th><th>Перезарядка</th></tr><tr><td>Пулемёт</td><td>72 м</td><td>120°</td><td>6 с / 60 патр.</td></tr><tr><td>Полевая пушка</td><td>18–105 м</td><td>80°</td><td>7 с / снаряд</td></tr></table>
-<p class="note">Пулемёт: 18 урона и подавление. Пушка: до 90 урона, осколки в радиусе 4,5 м. Стены перекрывают огонь, укрытие снижает попадания и действие осколков. Боезапас позиций пополняется при перезарядке.</p>
-<h2>Подкрепление</h2>
-<div class="row">
-<button data-scenario="duel" aria-pressed="false" disabled>Дуэль (тест)</button>
-<button data-scenario="squads" aria-pressed="true" disabled>Бесконечные подкрепления</button>
-</div>
 <h2>Оружие героя</h2>
 <div class="row">
 <button data-weapon="Kar98k" aria-pressed="true" disabled>Lee-Enfield</button>
@@ -218,8 +186,9 @@ button:disabled{opacity:.5;cursor:default}
 <div id="reload"><div id="reload-fill"></div></div>
 <div id="readout" role="status">Подготовка сцены…</div>
 <div id="event" role="status">Джойстик или WASD — ходьба · армия самостоятельно захватывает фермы.</div>
-<p class="note"><a href="https://sketchfab.com/3d-models/cartoon-dieselpunk-armored-cars-polygonal-style-cd1e044d046841aa846cce9edee0fa3e" target="_blank" rel="noopener noreferrer" style="color:#e5d49c">Подбитая техника: Tykryk, CC BY 4.0</a></p>
-<p class="note">🔵 Британцы против 🔴 Вермахта. Карта 300×300 с пятью золотыми фермами, семью ДОТами и тремя подбитыми БТР. После старта дополнительные 3D-бойцы появляются постепенно. Подключён загрузчик оригинальных GLB и система переноса анимаций с проверкой скелета и хвата. Для героя и Jakeli используются сохранённые GLB: это предварительная интеграция, а не одобрение проблемной анимации Jakeli. Отдельный Командос ещё не установлен: его временный прототип не является утверждённой моделью. <a href="./allied-model-review.html" target="_blank" rel="noopener" style="color:#e5d49c">Посмотреть выбранные оригинальные модели</a> · <a href="./allied-ik-lab.html" target="_blank" rel="noopener" style="color:#e5d49c">Проверить GLB и хват оружия</a>. Оружие: Lee-Enfield, Sten, Bren и временный PIAT. Снаряжение — в режиме паузы; обход препятствий и защитные сооружения добавлены, но анимация перезарядки и анимации Jakeli пока требуют отдельной приёмки.</p>
+<details class="note"><summary>Об авторах моделей</summary>
+<a href="https://sketchfab.com/3d-models/cartoon-dieselpunk-armored-cars-polygonal-style-cd1e044d046841aa846cce9edee0fa3e" target="_blank" rel="noopener noreferrer">Техника: Tykryk, CC BY 4.0</a> · <a href="./allied-model-review.html" target="_blank" rel="noopener">Модели бойцов</a>
+</details>
 </section>
 <div id="footer">WASD или джойстик — свободное движение · коснитесь цели — приоритет огня · армия захватывает фермы самостоятельно</div>
 <canvas id="battle-minimap" width="232" height="232" role="img" aria-label="Мини-карта: позиции британцев, Вермахта, фермы и базы"></canvas>
