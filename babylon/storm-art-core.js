@@ -285,6 +285,9 @@
   }
   return out;
  }
+ function sceneSites(sites,world){
+  return sites.map(p=>{const v=world?.toScene?.(p.x,p.z)||p;return {...p,x:v.x,z:v.z};});
+ }
  function puddleBudget(mode,mobile){return mode==='low'?10:mobile||mode==='auto'?18:32;}
  function installWetGround({B,scene,camera,world,map={},quality=()=>'auto',mobile=false}){
   if(!world?.ground?.material||!B?.MeshBuilder?.CreateGround||!scene?.onBeforeRenderObservable)
@@ -297,7 +300,7 @@
    if(!(key in mat))return;
    old.push({mat,key,value:mat[key]});mat[key]=value;
   }
-  const sites=puddleSites({obstacles:world.obstacles||[],farms:map.farms||[],bases:map.bases||[]});
+  const sites=sceneSites(puddleSites({obstacles:world.obstacles||[],farms:map.farms||[],bases:map.bases||[]}),world);
   function tint(mat,key,factor){
    const c=mat[key];if(c&&typeof c.scale==='function')change(mat,key,c.scale(factor));
   }
@@ -357,5 +360,118 @@
    materialProperties:old.length,textureBytes:128*128*4,
    reflection:'procedural-sky-tint-and-specular',realTimeReflection:false,collidersAdded:0})});
  }
- return Object.freeze({PROFILE,skyPixel,weatherEnabled,apply,flashAt,createClock,lightBudget,installLighting,weatherBudget,mistPixel,installWeather,puddlePixel,puddleSites,puddleBudget,installWetGround});
+ // Reuse already-blocked building footprints. No new collision or cover data.
+ function cityPlans(map,obstacles){
+  const plans=[];
+  for(const farm of map.farms||[]){
+   const o=obstacles.find(o=>o.type==='barn'&&Math.hypot(o.x-farm.x-6,o.z-farm.z)<.1);
+   if(o)plans.push({id:'barn-'+farm.id,x:o.x,z:o.z,w:o.hw*2-.25,d:o.hd*2-.25,
+    floors:2,hide:['farm-barn-'+farm.id,'farm-barn-roof-'+farm.id]});
+   const house=obstacles.find(o=>o.type==='farm-building'&&Math.hypot(o.x-farm.x+2,o.z-farm.z)<.1);
+   if(house)plans.push({id:'upper-'+farm.id,x:house.x,z:house.z,w:house.hw*2-.4,d:house.hd*2-.4,
+    floors:1,baseY:6.85,hide:[]});
+  }
+  let index=0;
+  for(const o of obstacles.filter(o=>o.type==='libya-village-wall')){
+   plans.push({id:'village-'+index,x:o.x,z:o.z,w:o.hw*2-.95,d:o.hd*2-.95,
+    floors:2+(index%2),villageIndex:index,hide:[]});
+   index++;
+  }
+  return plans.filter(p=>p.w>3&&p.d>3);
+ }
+ function cityPieces(p){
+  const pieces=[];
+  function box(mat,x,y,z,w,h,d,ry=0,rz=0){
+   if(w>0&&h>0&&d>0)pieces.push({mat,x:p.x+x,y:(p.baseY||0)+y,z:p.z+z,w,h,d,ry,rz});
+  }
+  const w=p.w,d=p.d,t=.34,level=2.8;
+  const seed=Math.floor(p.x*19+p.z*31);
+  const noiseAt=i=>hash(seed,i);
+  for(let f=0;f<p.floors;f++){
+   const y=f*level,last=f===p.floors-1;
+   box('stone',0,y+.11,0,w,.22,d);
+   for(const side of [-1,1]){
+    const z=side*(d/2-t/2),count=w>6?3:2,cell=w/count;
+    for(let j=0;j<=count;j++){
+     const x=-w/2+j*cell,ww=j===0||j===count?.36:.52;
+     const h=last?1.15+1.55*noiseAt(f*17+j+side*43):2.6;
+     box('plaster',clamp(x,-w/2+ww/2,w/2-ww/2),y+.22+h/2,z,ww,h,t);
+    }
+    for(let j=0;j<count;j++){
+     const x=-w/2+(j+.5)*cell,span=cell-.52;
+     if(!(f===0&&j===0&&side===1))box('brick',x,y+.56,z,span,.68,t);
+     if(!last||noiseAt(j+side*7)>.45)box('plaster',x,y+2.42,z,span,.66,t);
+     if(last&&noiseAt(j+side*13)>.55)box('brick',x,y+2.84,z,span*.55,.36,t);
+    }
+   }
+   for(const side of [-1,1]){
+    const x=side*(w/2-t/2);
+    const h=last?1.35+noiseAt(f+side*16)*1.25:2.6;
+    box('brick',x,y+.22+h/2,-d*.25,t,h,d*.5);
+    if(!last||side===1)box('plaster',x,y+.22+h*.4,d*.25,t,h*.8,d*.5);
+   }
+   if(!last)box('stone',0,y+2.74,0,w,.18,d);
+  }
+  // Restrict rotated joists and debris by their conservative bounding radius.
+  for(let i=0;i<5;i++){
+   const len=Math.min(w,d)*.38,radius=Math.hypot(len,.19,.19)/2+.05;
+   const x=(noiseAt(100+i)-.5)*(w-radius*2),z=(noiseAt(120+i)-.5)*(d-radius*2);
+   box('wood',x,.48+noiseAt(130+i)*.3,z,len,.19,.19,noiseAt(140+i)*Math.PI,.15);
+  }
+  for(let i=0;i<18;i++){
+   const bw=.24+noiseAt(290+i)*.34,bd=.24+noiseAt(320+i)*.34;
+   const radius=Math.hypot(bw,bd)/2+.05;
+   const x=(noiseAt(200+i)-.5)*(w-radius*2),z=(noiseAt(230+i)-.5)*(d-radius*2);
+   const h=.12+noiseAt(260+i)*.32;
+   box(i%3?'brick':'stone',x,h*.5+.05,z,bw,h,bd,noiseAt(350+i)*Math.PI);
+  }
+  return pieces;
+ }
+ function installCity({B,scene,world,map}){
+  if(!world?.obstacles||!B?.MeshBuilder?.CreateBox)throw Error('Missing city dependencies');
+  const C=B.Color3.FromHexString;
+  const plans=cityPlans(map,world.obstacles),materials={},batches={},created=[],hidden=[];
+  const oldMeshes=[...(scene.meshes||[])];
+  const colors={plaster:'#92918a',brick:'#704d42',stone:'#747d82',wood:'#39332f'};
+  const source={plaster:'hd2026-battered-plaster',brick:'hd2026-weathered-brick',stone:'hd2026-pitted-stone',wood:'hd2026-warped-timber'};
+  let pieces=0,merged=0;
+  try{
+   for(const key of Object.keys(colors)){
+    const original=scene.getMaterialByName?.(source[key]);
+    const mat=original?.clone?.('storm-city-'+key)||new B.StandardMaterial('storm-city-'+key,scene);
+    if('albedoColor' in mat){mat.albedoColor=C(colors[key]);mat.roughness=.76;mat.metallic=0;}
+    else{mat.diffuseColor=C(colors[key]);mat.specularColor=C('#3b4247');}
+    materials[key]=mat;
+   }
+   for(const plan of plans){
+    for(const p of cityPieces(plan)){
+     const m=B.MeshBuilder.CreateBox('storm-city-part-'+pieces,{width:p.w,height:p.h,depth:p.d},scene);
+     created.push(m);pieces++;
+     const v=world.toScene?.(p.x,p.z,p.y)||{x:p.x,y:p.y,z:p.z};
+     m.position.set(v.x,p.y,v.z);m.rotation.y=p.ry;m.rotation.z=p.rz;
+     m.material=materials[p.mat];m.isPickable=false;m.checkCollisions=false;m.receiveShadows=true;
+     const key=p.mat+':'+Math.floor(p.x/40)+':'+Math.floor(p.z/40);
+     (batches[key]||(batches[key]=[])).push(m);
+    }
+   }
+   if(B.Mesh?.MergeMeshes)for(const list of Object.values(batches)){
+    if(list.length<2)continue;
+    const m=B.Mesh.MergeMeshes(list,true,true);
+    if(m){created.push(m);m.name='storm-city-batch-'+merged++;m.isPickable=false;m.checkCollisions=false;m.receiveShadows=true;m.freezeWorldMatrix?.();}
+   }
+   for(const p of plans)for(const m of oldMeshes){
+    const indexed=p.villageIndex!==undefined&&
+     new RegExp('^libya-(?:adobe-body|stone-footing|flat-roof|roof-rail-x|roof-rail-z|deep-door|door-lintel|window-sill|window-lintel|window|buttress|broken-crest-small|broken-crest|awning-support|awning)-'+p.villageIndex+'(?:-|$)').test(m.name);
+    if(p.hide.includes(m.name)||indexed){hidden.push({m,visible:m.isVisible});m.isVisible=false;}
+   }
+  }catch(error){
+   for(const m of created)if(!m.isDisposed?.())m.dispose();
+   for(const v of hidden)v.m.isVisible=v.visible;
+   for(const m of Object.values(materials))m.dispose?.(false,false);
+   throw error;
+  }
+  return Object.freeze({profile:'storm-city-v5',buildings:plans.length,pieces,mergedBatches:merged,
+   hiddenOriginals:hidden.length,collidersAdded:0,externalAssets:0});
+ }
+ return Object.freeze({PROFILE,skyPixel,weatherEnabled,apply,flashAt,createClock,lightBudget,installLighting,weatherBudget,mistPixel,installWeather,puddlePixel,puddleSites,puddleBudget,installWetGround,sceneSites,cityPlans,cityPieces,installCity});
 });
