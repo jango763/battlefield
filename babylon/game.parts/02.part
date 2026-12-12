@@ -108,8 +108,14 @@ function createWorld(){
  world.navigation=window.BattlefieldNavigation.create({obstacles:world.obstacles});
  state.navigation=world.navigation.stats;
  state.vehicleBounds=world.vehicleBounds;
+ // Storm overlay runs after existing visual profiles.
+ const storm=window.BattlefieldStormArt;
+ if(storm?.weatherEnabled(location.search)){
+  try{state.stormArt=storm.apply({B,scene,camera,sun,ambient:hemi});}
+  catch(error){state.stormArt={error:String(error)};console.warn('Storm art fallback',error);}
+ }
  const artTag=$('graphics-tag');
- if(artTag)artTag.textContent=state.modernArt?.ready?'HD 2026 · PBR · CC0':'ORIGINAL · BABYLON';
+ if(artTag)artTag.textContent=state.stormArt?.profile?'STORM · 01':state.modernArt?.ready?'HD 2026 · PBR · CC0':'ORIGINAL · BABYLON';
  // The first game never let a one-finger drag spin the battlefield.
  // Keep direct touch joystick + tap-to-move; camera is follow-locked.
  camera.detachControl();
