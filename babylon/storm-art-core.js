@@ -256,5 +256,106 @@
    pool:{rain:drops.length,mist:mist.length,smoke:smoke.length},additionalLights:0,
    textureBytes:128*128*4,reducedMotion,fogType:'layered-billboards'})});
  }
- return Object.freeze({PROFILE,skyPixel,weatherEnabled,apply,flashAt,createClock,lightBudget,installLighting,weatherBudget,mistPixel,installWeather});
+ // Wet-road overlay: shared procedural atlas, fixed non-colliding puddles.
+ function puddlePixel(u,v){
+  const x=(u-.5)*2,y=(v-.5)*2,r=Math.hypot(x,y);
+  const a=Math.atan2(y,x);
+  const edge=.77+.08*Math.sin(a*3+1)+.05*Math.cos(a*7);
+  const mask=clamp((edge-r)*15,0,1);
+  const ripple=.5+.5*Math.sin(r*48+noise(u*8,v*8,8)*2);
+  const cloud=noise(u*5,v*5,5);
+  const k=.48+.30*cloud+.045*ripple;
+  return [Math.round(75*k+28),Math.round(103*k+32),Math.round(138*k+34),Math.round(mask*(155+35*cloud))];
+ }
+ function puddleSites({obstacles=[],farms=[],bases=[],size=300}={}){
+  const out=[];
+  function add(x,z,w,d,angle){
+   const radius=Math.hypot(w,d)/2+.4;
+   if(x<radius||z<radius||x>size-radius||z>size-radius)return;
+   if(obstacles.some(o=>Math.abs(x-o.x)<(o.hw||0)+radius&&Math.abs(z-o.z)<(o.hd||0)+radius))return;
+   if([...farms,...bases].some(p=>Math.hypot(x-p.x,z-p.z)<12+radius))return;
+   if(out.some(p=>Math.hypot(x-p.x,z-p.z)<radius+Math.hypot(p.w,p.d)/2))return;
+   out.push({x,z,w,d,angle});
+  }
+  for(let i=0;i<31;i++){
+   const t=22+i*8.4,off=hash(i,711)>.5?1:-1;
+   const width=1.5+hash(i,712)*2.1,depth=.9+hash(i,713)*1.4;
+   add(150+off*(.8+hash(i,714)*1.0),t,depth,width,0);
+   add(t,150+off*(.8+hash(i,715)*1.0),width,depth,0);
+  }
+  return out;
+ }
+ function puddleBudget(mode,mobile){return mode==='low'?10:mobile||mode==='auto'?18:32;}
+ function installWetGround({B,scene,camera,world,map={},quality=()=>'auto',mobile=false}){
+  if(!world?.ground?.material||!B?.MeshBuilder?.CreateGround||!scene?.onBeforeRenderObservable)
+   throw Error('Missing wet-ground dependency');
+  const C=B.Color3.FromHexString;
+  const old=[],resources=[],cards=[];
+  let observer=null,disposed=false,refresh=1,active=0;
+  function own(o){resources.push(o);return o;}
+  function change(mat,key,value){
+   if(!(key in mat))return;
+   old.push({mat,key,value:mat[key]});mat[key]=value;
+  }
+  const sites=puddleSites({obstacles:world.obstacles||[],farms:map.farms||[],bases:map.bases||[]});
+  function tint(mat,key,factor){
+   const c=mat[key];if(c&&typeof c.scale==='function')change(mat,key,c.scale(factor));
+  }
+  function update(dt){
+   if(disposed)return;
+   refresh+=clamp(Number.isFinite(dt)?dt:0,0,.2);
+   if(refresh<.35)return;refresh=0;
+   const p=camera.target||camera.position||{x:150,z:150};
+   const visible=sites.map(s=>({s,d:Math.hypot(s.x-p.x,s.z-p.z)}))
+    .filter(v=>v.d<45).sort((a,b)=>a.d-b.d).slice(0,puddleBudget(quality(),mobile));
+   active=visible.length;
+   for(let i=0;i<cards.length;i++){
+    const mesh=cards[i],v=visible[i];
+    if(!v){if(mesh.isEnabled())mesh.setEnabled(false);continue;}
+    const s=v.s;
+    mesh.position.set(s.x,.18,s.z);
+    mesh.scaling.set(s.w,1,s.d);mesh.rotation.y=s.angle;
+    if(!mesh.isEnabled())mesh.setEnabled(true);
+   }
+  }
+  function dispose(){
+   if(disposed)return;disposed=true;
+   if(observer)scene.onBeforeRenderObservable.remove(observer);
+   for(const resource of resources.reverse())resource.dispose();
+   for(const entry of old.reverse())entry.mat[entry.key]=entry.value;
+  }
+  try{
+   const ground=world.ground.material;
+   tint(ground,'diffuseColor',.72);tint(ground,'albedoColor',.72);
+   change(ground,'specularColor',C('#414c58'));
+   change(ground,'specularPower',48);change(ground,'roughness',.62);
+   const roads=new Set((scene.meshes||[]).filter(m=>/^(hd2026-organic-road-|north-south-road$|west-east-road$)/.test(m.name)).map(m=>m.material).filter(m=>m&&m!==ground));
+   for(const road of roads){
+    tint(road,'albedoColor',.61);tint(road,'diffuseColor',.61);
+    change(road,'roughness',.32);change(road,'specularIntensity',.55);
+    change(road,'specularColor',C('#8293a5'));change(road,'specularPower',64);
+   }
+   const size=128,tex=own(new B.DynamicTexture('storm-puddle-atlas',{width:size,height:size},scene,false));
+   const ctx=tex.getContext(),img=ctx.createImageData(size,size);
+   for(let y=0;y<size;y++)for(let x=0;x<size;x++)img.data.set(puddlePixel(x/(size-1),y/(size-1)),(y*size+x)*4);
+   ctx.putImageData(img,0,0);tex.hasAlpha=true;tex.update(false);
+   const mat=own(new B.StandardMaterial('storm-puddle-material',scene));
+   mat.diffuseTexture=tex;mat.useAlphaFromDiffuseTexture=true;
+   mat.diffuseColor=C('#a6b6c8');mat.emissiveColor=C('#1d2935');
+   mat.specularColor=C('#b8cce1');mat.specularPower=96;
+   mat.disableDepthWrite=true;mat.backFaceCulling=false;
+   for(let i=0;i<Math.min(sites.length,puddleBudget('high',mobile));i++){
+    const mesh=own(B.MeshBuilder.CreateGround('storm-puddle-'+i,{width:1,height:1,subdivisions:1},scene));
+    mesh.material=mat;mesh.isPickable=false;mesh.checkCollisions=false;
+    mesh.receiveShadows=true;mesh.setEnabled(false);cards.push(mesh);
+   }
+   observer=scene.onBeforeRenderObservable.add(()=>update(scene.getEngine().getDeltaTime()/1000));
+   scene.onDisposeObservable?.addOnce(dispose);update(0);
+  }catch(error){dispose();throw error;}
+  return Object.freeze({update,dispose,snapshot:()=>({
+   profile:'storm-wet-ground-v4',active,pool:cards.length,sites:sites.length,
+   materialProperties:old.length,textureBytes:128*128*4,
+   reflection:'procedural-sky-tint-and-specular',realTimeReflection:false,collidersAdded:0})});
+ }
+ return Object.freeze({PROFILE,skyPixel,weatherEnabled,apply,flashAt,createClock,lightBudget,installLighting,weatherBudget,mistPixel,installWeather,puddlePixel,puddleSites,puddleBudget,installWetGround});
 });
