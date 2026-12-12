@@ -21,6 +21,8 @@
    throw Error('Invalid first Battlefield hero/army inputs');
   let direct={x:0,z:0},destination=null,heading={x:0,z:1};
   let threat=null,mode='turtle',arrivalCount=0;
+  const FORMATION_HOLD=1.9, FORMATION_TURN=5, FORMATION_BLEND=3.5;
+  let formationHold=0,formationAngle=0,formationBlend=0,lastThreatAngle=0;
   const guardSlots=new Map(),guardOrder=[1,0,2,4,3,5];
   const goalCache=new Map();
   const botSpeed=new WeakMap(),requested=new Set();
@@ -201,20 +203,46 @@
     }
    }
   }
-  function escortTarget(u,slot,count){
-   const fx=heading.x,fz=heading.z;
-   let forward,lateral;
-   if(mode==='turtle'){
-    // 3 across × 2 rows in front; slot ownership survives casualties.
-    const row=Math.floor(slot/3),lane=slot%3-1;
-    forward=3.6+row*2.9;lateral=lane*2.45;
-   }else{
-    // Six fixed positions along one forward-facing half-circle.
-    const angle=(slot/5-.5)*Math.PI*.82;
-    forward=5.25*Math.cos(angle);lateral=5.25*Math.sin(angle);
-   }
+  function escortTarget(slot){
+   const fx=Math.sin(formationAngle),fz=Math.cos(formationAngle);
+   const row=Math.floor(slot/3),lane=slot%3-1;
+   const angle=(slot/5-.5)*Math.PI*.82;
+   const forward=3.6+row*2.9+(5.25*Math.cos(angle)-(3.6+row*2.9))*formationBlend;
+   const lateral=lane*2.45+(5.25*Math.sin(angle)-lane*2.45)*formationBlend;
    return {x:hero.x+fx*forward-fz*lateral,
     z:hero.z+fz*forward+fx*lateral};
+  }
+  function updateFormation(dt){
+   const homeAngle=Math.atan2(heading.x,heading.z);
+   threat=null;
+   if(!hero.alive||guardSlots.size===0){
+    formationHold=0;formationBlend=0;formationAngle=homeAngle;mode='turtle';return;
+   }
+   // Retain a brief contact memory so momentary occlusion does not
+   // switch the entire formation back and forth every frame.
+   let best=Infinity;
+   function consider(u,range){
+    const candidate=soldierThreat(u,enemies,range);
+    if(!candidate)return;
+    const d=dist(u,candidate);
+    if(d<best){best=d;threat=candidate;}
+   }
+   consider(hero,27);
+   for(const [u] of guardSlots)consider(u,21);
+   if(threat){
+    formationHold=FORMATION_HOLD;
+    const dx=threat.x-hero.x,dz=threat.z-hero.z;
+    if(Math.hypot(dx,dz)>.01)lastThreatAngle=Math.atan2(dx,dz);
+   }else formationHold=Math.max(0,formationHold-dt);
+   if(formationHold<1e-8)formationHold=0;
+   mode=formationHold>0?'semicircle':'turtle';
+   const desired=mode==='semicircle'?lastThreatAngle:homeAngle;
+   const delta=Math.atan2(Math.sin(desired-formationAngle),Math.cos(desired-formationAngle));
+   formationAngle+=clamp(delta,-FORMATION_TURN*dt,FORMATION_TURN*dt);
+   formationAngle=Math.atan2(Math.sin(formationAngle),Math.cos(formationAngle));
+   const target=mode==='semicircle'?1:0;
+   formationBlend+=clamp(target-formationBlend,-FORMATION_BLEND*dt,FORMATION_BLEND*dt);
+   formationBlend=clamp(formationBlend,0,1);
   }
   function availableFarms(side){
    const open=centralOpen();
@@ -333,27 +361,11 @@
    reconcileGuards();
    updateHero(dt,moved);
    assignGroupRoles('blue');
-   threat=soldierThreat(hero,enemies,27);
-   if(!threat){
-    for(const [u] of guardSlots){
-     threat=soldierThreat(u,enemies,21);
-     if(threat)break;
-    }
-   }
-   mode=threat?'semicircle':'turtle';
-   // In combat the guard line turns toward its actual closest opponent.
-   // Outside combat it follows the last hero movement direction.
-   let hx=heading.x,hz=heading.z;
-   if(threat&&hero.alive){
-    const dx=threat.x-hero.x,dz=threat.z-hero.z,d=Math.hypot(dx,dz);
-    if(d>.01){hx=dx/d;hz=dz/d;}
-   }
+   updateFormation(dt);
    for(const u of allies.slice(1)){
     if(!u.alive)continue;
     if(guardSlots.has(u) && hero.alive){
-     const forward=heading;heading={x:hx,z:hz};
-     const target=escortTarget(u,guardSlots.get(u),guardSlots.size);
-     heading=forward;
+     const target=escortTarget(guardSlots.get(u));
      const speed=dist(u,hero)>16?MAGNET_SPEED:INFANTRY_SPEED*1.2;
      if(advance(u,target,speed,dt,.6))moved.add(u);
     }else moveAutonomous(u,'blue',dt,moved);
@@ -375,6 +387,7 @@
    const goals={};
    for(const [u,id] of goalCache)if(u.alive)goals[u.id]=id;
    return {mode,focus:threat?.alive?threat.id:null,
+    formation:{hold:formationHold,angle:formationAngle,blend:formationBlend},
     heading:{...heading},destination:destination?{...destination}:null,
     direct:{...direct},arrivalCount,aliveGuards:[...guardSlots.keys()].filter(u=>u.alive).length,
     guards:[...guardSlots].filter(([u])=>u.alive).map(([u,slot])=>({id:u.id,slot})),
