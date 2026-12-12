@@ -192,3 +192,41 @@ assert.equal(playerMesh.isVisible,true);
 assert(cityMeshes.every(m=>!m.isPickable&&!m.checkCollisions));
 assert(cityMeshes.some(m=>m.position.x<0));
 console.log('STORM_CITY_STAGE5_PASS');
+
+/* Stage 6: procedural flames, bounded reusable effects and mobile budgets. */
+assert.equal(S.fireBudget('high',false).sparks,66);
+assert.equal(S.fireBudget('high',true).sparks,30);
+assert.equal(S.fireBudget('low',true).sparks,12);
+assert.equal(S.fireBudget('high',false,true).sparks,0);
+for(let i=0;i<33;i++){
+ const v=i/32;
+ assert.equal(S.flamePixel(0,v)[3],0);
+ assert.equal(S.flamePixel(1,v)[3],0);
+ assert.equal(S.flamePixel(v,0)[3],0);
+ assert.equal(S.flamePixel(v,1)[3],0);
+ assert(S.flamePixel(.5,v).every(n=>Number.isInteger(n)&&n>=0&&n<=255));
+}
+assert(S.flamePixel(.5,.75)[3]>150);
+const fc={target:{x:-25,z:-39}},fsites=[{x:-25,z:-39,heading:-.32},{x:-13,z:-31},{x:-2,z:-24}];
+mode='high';const beforeFire=meshes.length;
+const fire=S.installFire({B:WB,scene:mockScene,camera:fc,sites:fsites,quality:()=>mode});
+assert.equal(fire.snapshot().sites,3);
+assert.equal(fire.snapshot().flames,12);
+assert.equal(fire.snapshot().sparks,66);
+assert.equal(fire.snapshot().additionalLights,0);
+const fireMeshes=meshes.slice(beforeFire);
+assert.equal(fireMeshes.length,13);
+assert(fireMeshes.every(m=>!m.isPickable&&!m.checkCollisions));
+for(let i=0;i<120;i++)fire.update(.05);
+assert.equal(meshes.length-beforeFire,13);
+assert(fireMeshes.filter(m=>m.name.startsWith('storm-flame-')).every(m=>m.position.y>1.45));
+mode='low';for(let i=0;i<9;i++)fire.update(.05);
+assert.equal(fire.snapshot().flames,2);assert.equal(fire.snapshot().sparks,12);
+fc.target={x:100,z:100};for(let i=0;i<9;i++)fire.update(.05);
+assert.equal(fire.snapshot().flames,0);assert.equal(fire.snapshot().sparks,0);
+fire.dispose();assert(fireMeshes.every(m=>m.disposed));assert.equal(observers.size,0);
+fc.target={x:-25,z:-39};mode='high';
+const quietFire=S.installFire({B:WB,scene:mockScene,camera:fc,sites:fsites,quality:()=>mode,mobile:true,reducedMotion:true});
+assert.equal(quietFire.snapshot().pool.sparks,0);assert.equal(quietFire.snapshot().flames,4);
+quietFire.dispose();assert.equal(observers.size,0);
+console.log('STORM_FIRE_STAGE6_PASS');
