@@ -116,12 +116,13 @@ function createWorld(){
    const mobile=Math.min(window.innerWidth,window.innerHeight)<700||
     !!window.matchMedia?.('(pointer: coarse)').matches;
    const reducedMotion=!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+   const stormSites=storm.sceneSites(goldRules.MAP.wrecks,world);
    const lighting=storm.installLighting({B,scene,camera,sun,ambient:hemi,
-    sites:goldRules.MAP.wrecks,quality:()=>renderQuality.mode,mobile,reducedMotion});
+    sites:stormSites,quality:()=>renderQuality.mode,mobile,reducedMotion});
    state.stormLighting=lighting.snapshot();
    let weather=null;
    try{
-    weather=storm.installWeather({B,scene,camera,sites:goldRules.MAP.wrecks,
+    weather=storm.installWeather({B,scene,camera,sites:stormSites,
      quality:()=>renderQuality.mode,mobile,reducedMotion});
     state.stormWeather=weather.snapshot();
    }catch(error){state.stormWeather={error:String(error)};console.warn('Storm weather fallback',error);}
@@ -130,6 +131,8 @@ function createWorld(){
     wetGround=storm.installWetGround({B,scene,camera,world,map:goldRules.MAP,quality:()=>renderQuality.mode,mobile});
     state.stormWetGround=wetGround.snapshot();
    }catch(error){state.stormWetGround={error:String(error)};console.warn('Storm wet-ground fallback',error);}
+   try{state.stormCity=storm.installCity({B,scene,world,map:goldRules.MAP});}
+   catch(error){state.stormCity={error:String(error)};console.warn('Storm city fallback',error);}
    // Only publish counters periodically; no per-frame diagnostic allocations.
    scene.onBeforeRenderObservable.add(()=>{if(!state.stormLightingAt||performance.now()-state.stormLightingAt>1000){
     state.stormLightingAt=performance.now();state.stormLighting=lighting.snapshot();
@@ -140,7 +143,7 @@ function createWorld(){
   catch(error){state.stormArt={error:String(error)};console.warn('Storm art fallback',error);}
  }
  const artTag=$('graphics-tag');
- if(artTag)artTag.textContent=state.stormArt?.profile?'STORM · 04':state.modernArt?.ready?'HD 2026 · PBR · CC0':'ORIGINAL · BABYLON';
+ if(artTag)artTag.textContent=state.stormArt?.profile?'STORM · 05':state.modernArt?.ready?'HD 2026 · PBR · CC0':'ORIGINAL · BABYLON';
  // The first game never let a one-finger drag spin the battlefield.
  // Keep direct touch joystick + tap-to-move; camera is follow-locked.
  camera.detachControl();
