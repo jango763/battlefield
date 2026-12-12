@@ -273,7 +273,13 @@ function createWorld(){
     wetGround=storm.installWetGround({B,scene,camera,world,map:goldRules.MAP,quality:effectiveQuality,mobile});
     state.stormWetGround=wetGround.snapshot();
    }catch(error){state.stormWetGround={error:String(error)};console.warn('Storm wet-ground fallback',error);}
-   try{state.stormCity=storm.installCity({B,scene,world,map:goldRules.MAP});}
+   try{
+    state.stormCity=storm.installCity({B,scene,world,map:goldRules.MAP});
+    state.stormCityModels={finished:false,loaded:0};
+    void storm.installCityModels({B,scene,world,map:goldRules.MAP}).then(
+     report=>{state.stormCityModels=report;},
+     error=>{state.stormCityModels={finished:true,error:String(error)};});
+   }
    catch(error){state.stormCity={error:String(error)};console.warn('Storm city fallback',error);}
    let fire=null;
    try{
