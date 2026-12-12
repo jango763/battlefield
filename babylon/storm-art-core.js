@@ -570,5 +570,91 @@
    sparks:sparks?.isEnabled()?budget.sparks:0,pool:{flames:cards.length,sparks:lines.length},
    textureBytes:128*128*4,additionalLights:0,collidersAdded:0,reducedMotion})});
  }
- return Object.freeze({PROFILE,skyPixel,weatherEnabled,apply,flashAt,createClock,lightBudget,installLighting,weatherBudget,mistPixel,installWeather,puddlePixel,puddleSites,puddleBudget,installWetGround,sceneSites,cityPlans,cityPieces,installCity,fireBudget,flamePixel,installFire});
+ // One shared planar reflection target. Mobile keeps the painted wet look.
+ function cinemaBudget(mode,mobile){
+  const full=mode==='high'&&!mobile;
+  return {mirror:full?256:0,mirrorMeshes:full?24:0,bloom:full,vignette:mode==='low'?.55:.85};
+ }
+ function reflectionList(meshes,target,limit){
+  const accepted=[];
+  for(const m of meshes){
+   if(m.isVisible===false||m.isDisposed?.()||m.isEnabled?.()===false)continue;
+   let eligible=/^(storm-city-(?:batch|part)-|storm-flame-|legacy-btr-position-|btr-top-|btr-wheel-)/.test(m.name||'');
+   for(let p=m.parent;p&&!eligible;p=p.parent)eligible=/^real-btr-/.test(p.name||'');
+   if(!eligible||m.getTotalVertices?.()===0)continue;
+   const box=m.getBoundingInfo?.()?.boundingBox;
+   const c=box?.centerWorld||m.absolutePosition||m.position;
+   if(!c||!Number.isFinite(c.x)||!Number.isFinite(c.z))continue;
+   const distance=Math.hypot(c.x-target.x,c.z-target.z);
+   if(distance<42)accepted.push({m,distance});
+  }
+  return accepted.sort((a,b)=>a.distance-b.distance).slice(0,limit).map(v=>v.m);
+ }
+ function installCinema({B,scene,camera,quality=()=>'auto',mobile=false}){
+  if(!scene?.onBeforeRenderObservable||!camera)throw Error('Missing cinema scene');
+  const config=scene.imageProcessingConfiguration;
+  const previous=config?{vignetteEnabled:config.vignetteEnabled,vignetteWeight:config.vignetteWeight,
+   vignetteColor:config.vignetteColor}:null;
+  let observer=null,mirror=null,pipeline=null,puddle=null,oldReflection=null,
+   disposed=false,elapsed=1,lastMode='',reflectionError=null,bloomError=null;
+  function dropMirror(){
+   if(puddle&&mirror&&puddle.reflectionTexture===mirror)puddle.reflectionTexture=oldReflection;
+   mirror?.dispose();mirror=null;puddle=null;oldReflection=null;
+  }
+  function dropPipeline(){pipeline?.dispose();pipeline=null;}
+  function configure(mode){
+   const b=cinemaBudget(mode,mobile);
+   if(config){config.vignetteEnabled=true;config.vignetteWeight=b.vignette;
+    config.vignetteColor=new B.Color4(.04,.055,.07,0);}
+   if(!b.mirror)dropMirror();
+   else if(!mirror&&B.MirrorTexture&&B.Plane){
+    try{
+     puddle=scene.getMaterialByName?.('storm-puddle-material');
+     if(puddle){
+      oldReflection=puddle.reflectionTexture;
+      mirror=new B.MirrorTexture('storm-planar-reflection',b.mirror,scene,false);
+      mirror.mirrorPlane=new B.Plane(0,-1,0,.18);
+      mirror.refreshRate=2;mirror.level=.32;mirror.renderList=[];
+      if(B.Texture?.PROJECTION_MODE!==undefined)mirror.coordinatesMode=B.Texture.PROJECTION_MODE;
+      puddle.reflectionTexture=mirror;
+     }
+    }catch(error){reflectionError=String(error);dropMirror();}
+   }
+   if(!b.bloom)dropPipeline();
+   else if(!pipeline&&B.DefaultRenderingPipeline){
+    try{
+     pipeline=new B.DefaultRenderingPipeline('storm-cinema-pipeline',true,scene,[camera]);
+     pipeline.samples=1;pipeline.bloomScale=.5;pipeline.bloomThreshold=.68;
+     pipeline.bloomWeight=.26;pipeline.bloomKernel=32;
+     pipeline.bloomEnabled=true;pipeline.imageProcessingEnabled=true;
+    }catch(error){bloomError=String(error);dropPipeline();}
+   }
+  }
+  function update(dt){
+   if(disposed)return;
+   const mode=quality();
+   if(lastMode!==mode){lastMode=mode;configure(mode);elapsed=1;}
+   elapsed+=clamp(Number.isFinite(dt)?dt:0,0,.2);
+   if(mirror&&elapsed>=.35){
+    elapsed=0;
+    const target=camera.target||camera.position||{x:0,z:0};
+    mirror.renderList=reflectionList(scene.meshes||[],target,cinemaBudget(mode,mobile).mirrorMeshes);
+   }
+  }
+  function dispose(){
+   if(disposed)return;disposed=true;
+   if(observer)scene.onBeforeRenderObservable.remove(observer);
+   dropMirror();dropPipeline();if(config&&previous)Object.assign(config,previous);
+  }
+  try{
+   observer=scene.onBeforeRenderObservable.add(()=>update(scene.getEngine().getDeltaTime()/1000));
+   scene.onDisposeObservable?.addOnce(dispose);update(0);
+  }catch(error){dispose();throw error;}
+  return Object.freeze({update,dispose,snapshot:()=>({
+   profile:'storm-cinema-v7',realTimeReflection:!!mirror,reflectionResolution:mirror?256:0,
+   reflectedMeshes:mirror?.renderList?.length||0,reflectionEveryFrames:mirror?2:0,
+   bloom:!!pipeline?.bloomEnabled,vignette:!!config?.vignetteEnabled,
+   mobile,reflectionError,bloomError})});
+ }
+ return Object.freeze({PROFILE,skyPixel,weatherEnabled,apply,flashAt,createClock,lightBudget,installLighting,weatherBudget,mistPixel,installWeather,puddlePixel,puddleSites,puddleBudget,installWetGround,sceneSites,cityPlans,cityPieces,installCity,fireBudget,flamePixel,installFire,cinemaBudget,reflectionList,installCinema});
 });
