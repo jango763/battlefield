@@ -255,15 +255,22 @@ function createWorld(){
    const lighting=storm.installLighting({B,scene,camera,sun,ambient:hemi,
     sites:goldRules.MAP.wrecks,quality:()=>renderQuality.mode,mobile,reducedMotion});
    state.stormLighting=lighting.snapshot();
+   let weather=null;
+   try{
+    weather=storm.installWeather({B,scene,camera,sites:goldRules.MAP.wrecks,
+     quality:()=>renderQuality.mode,mobile,reducedMotion});
+    state.stormWeather=weather.snapshot();
+   }catch(error){state.stormWeather={error:String(error)};console.warn('Storm weather fallback',error);}
    // Only publish counters periodically; no per-frame diagnostic allocations.
    scene.onBeforeRenderObservable.add(()=>{if(!state.stormLightingAt||performance.now()-state.stormLightingAt>1000){
     state.stormLightingAt=performance.now();state.stormLighting=lighting.snapshot();
+    if(weather)state.stormWeather=weather.snapshot();
    }});
   }
   catch(error){state.stormArt={error:String(error)};console.warn('Storm art fallback',error);}
  }
  const artTag=$('graphics-tag');
- if(artTag)artTag.textContent=state.stormArt?.profile?'STORM · 02':state.modernArt?.ready?'HD 2026 · PBR · CC0':'ORIGINAL · BABYLON';
+ if(artTag)artTag.textContent=state.stormArt?.profile?'STORM · 03':state.modernArt?.ready?'HD 2026 · PBR · CC0':'ORIGINAL · BABYLON';
  // The first game never let a one-finger drag spin the battlefield.
  // Keep direct touch joystick + tap-to-move; camera is follow-locked.
  camera.detachControl();
