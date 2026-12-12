@@ -16,5 +16,7 @@ assert(Math.abs(d.x-d.y)<1e-10);
 assert.equal(J.shape(NaN,1).strength,0);
 assert.equal(J.shape(Infinity,1).strength,0);
 const ease=.31,near=J.shape(ease,0);
-assert(near.x>0&&near.x<ease,'Response should soften near-center motion');
+assert(Math.abs(near.x-ease)<1e-10,'Original response is linear above idle threshold');
+assert.equal(J.shape(.1,0).strength,0);
+assert(Math.abs(J.shape(.11,0).x-.11)<1e-10);
 console.log('BATTLEFIELD_JOYSTICK_RESPONSE_PASS');
