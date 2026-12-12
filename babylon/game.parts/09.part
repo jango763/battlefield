@@ -47,6 +47,7 @@ function registerTouchControls(){
  });
  const zone=$('touch-zone'),pad=$('touch-stick'),knob=$('touch-stick-knob');
  if(!zone||!pad||!knob)return;
+ let originX=0,originY=0;
  function resetStick(){
   touchJoystick.active=false;touchJoystick.pointer=null;
   touchJoystick.x=touchJoystick.y=0;touchJoystick.cooldown=0;
@@ -55,17 +56,16 @@ function registerTouchControls(){
   fieldOrders?.clearMovement();
  }
  function move(e){
-  const rect=pad.getBoundingClientRect();
-  const radius=Math.max(28,Math.min(rect.width,rect.height)*.36);
-  const dx=(e.clientX-rect.left-rect.width/2)/radius;
-  const dy=(e.clientY-rect.top-rect.height/2)/radius;
-  const length=Math.hypot(dx,dy);
-  // Small dead-zone prevents idle twitch; full analog travel remains smooth.
+  // Original Three.js travel: fixed 55 CSS pixels, anchored at initial touch.
+  const radius=55;
+  const dx=(e.clientX-originX)/radius;
+  const dy=(e.clientY-originY)/radius;
   const response=joystickResponse.shape(dx,-dy);
   touchJoystick.x=response.x;
   touchJoystick.y=response.y;
-  knob.style.transform='translate3d('+(touchJoystick.x*radius*.80)+'px,'+
-   (-touchJoystick.y*radius*.80)+'px,0)';
+  const visualTravel=Math.max(12,(pad.clientWidth-knob.offsetWidth)/2);
+  knob.style.transform='translate3d('+(touchJoystick.x*visualTravel)+'px,'+
+   (-touchJoystick.y*visualTravel)+'px,0)';
  }
  zone.addEventListener('pointerdown',e=>{
   if(!state.ready||!gameStarted||!findActor()?.alive||touchJoystick.active)return;
@@ -73,8 +73,9 @@ function registerTouchControls(){
   touchJoystick.active=true;touchJoystick.pointer=e.pointerId;
   // Spawn the stick under the thumb, anywhere in the left movement zone.
   const bounds=zone.getBoundingClientRect(),half=pad.offsetWidth/2;
-  const cx=Math.max(half+8,Math.min(bounds.width-half-8,e.clientX-bounds.left));
-  const cy=Math.max(half+8,Math.min(bounds.height-half-8,e.clientY-bounds.top));
+  originX=e.clientX;originY=e.clientY;
+  const cx=originX-bounds.left;
+  const cy=originY-bounds.top;
   pad.style.left=(cx-half)+'px';pad.style.top=(cy-half)+'px';pad.style.bottom='auto';
   zone.setPointerCapture(e.pointerId);
   move(e);
