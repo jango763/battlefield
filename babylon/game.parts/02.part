@@ -6,6 +6,7 @@ const renderQuality={
  scale:Math.max(1,deviceScale/(graphicsMode==='low'?1.15:
   graphicsMode==='high'?2.25:1.9))
 };
+let stormQuality=null;
 const CAMERA_FOV_TACTICAL=.92,CAMERA_FOV_HERO=.74;
 let heroCloseView=false;
 function setHeroCameraFocus(enabled){
@@ -24,6 +25,8 @@ const qualityLabels={auto:'Авто',low:'Низкое',high:'Высокое'};
 function changeGraphicsMode(mode){
  if(!qualityLabels[mode])return;
  renderQuality.mode=mode;
+ stormQuality?.reset();
+ if(state.graphics)state.graphics.stormTier=stormQuality?.effective(mode)||mode;
  renderQuality.scale=Math.max(1,deviceScale/(mode==='low'?1.15:
   mode==='high'?2.25:1.9));
  renderQuality.fpsElapsed=0;
@@ -116,19 +119,22 @@ function createWorld(){
    const mobile=Math.min(window.innerWidth,window.innerHeight)<700||
     !!window.matchMedia?.('(pointer: coarse)').matches;
    const reducedMotion=!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+   stormQuality=storm.createQualityController(mobile);
+   const effectiveQuality=()=>stormQuality.effective(renderQuality.mode);
+   state.graphics.stormTier=effectiveQuality();
    const stormSites=storm.sceneSites(goldRules.MAP.wrecks,world);
    const lighting=storm.installLighting({B,scene,camera,sun,ambient:hemi,
-    sites:stormSites,quality:()=>renderQuality.mode,mobile,reducedMotion});
+    sites:stormSites,quality:effectiveQuality,mobile,reducedMotion});
    state.stormLighting=lighting.snapshot();
    let weather=null;
    try{
     weather=storm.installWeather({B,scene,camera,sites:stormSites,
-     quality:()=>renderQuality.mode,mobile,reducedMotion});
+     quality:effectiveQuality,mobile,reducedMotion});
     state.stormWeather=weather.snapshot();
    }catch(error){state.stormWeather={error:String(error)};console.warn('Storm weather fallback',error);}
    let wetGround=null;
    try{
-    wetGround=storm.installWetGround({B,scene,camera,world,map:goldRules.MAP,quality:()=>renderQuality.mode,mobile});
+    wetGround=storm.installWetGround({B,scene,camera,world,map:goldRules.MAP,quality:effectiveQuality,mobile});
     state.stormWetGround=wetGround.snapshot();
    }catch(error){state.stormWetGround={error:String(error)};console.warn('Storm wet-ground fallback',error);}
    try{state.stormCity=storm.installCity({B,scene,world,map:goldRules.MAP});}
@@ -136,12 +142,12 @@ function createWorld(){
    let fire=null;
    try{
     fire=storm.installFire({B,scene,camera,sites:stormSites,
-     quality:()=>renderQuality.mode,mobile,reducedMotion});
+     quality:effectiveQuality,mobile,reducedMotion});
     state.stormFire=fire.snapshot();
    }catch(error){state.stormFire={error:String(error)};console.warn('Storm fire fallback',error);}
    let cinema=null;
    try{
-    cinema=storm.installCinema({B,scene,camera,quality:()=>renderQuality.mode,mobile});
+    cinema=storm.installCinema({B,scene,camera,quality:effectiveQuality,mobile});
     state.stormCinema=cinema.snapshot();
    }catch(error){state.stormCinema={error:String(error)};console.warn('Storm cinema fallback',error);}
    // Only publish counters periodically; no per-frame diagnostic allocations.
@@ -156,7 +162,7 @@ function createWorld(){
   catch(error){state.stormArt={error:String(error)};console.warn('Storm art fallback',error);}
  }
  const artTag=$('graphics-tag');
- if(artTag)artTag.textContent=state.stormArt?.profile?'STORM · 07':state.modernArt?.ready?'HD 2026 · PBR · CC0':'ORIGINAL · BABYLON';
+ if(artTag)artTag.textContent=state.stormArt?.profile?'STORM · 08':state.modernArt?.ready?'HD 2026 · PBR · CC0':'ORIGINAL · BABYLON';
  // The first game never let a one-finger drag spin the battlefield.
  // Keep direct touch joystick + tap-to-move; camera is follow-locked.
  camera.detachControl();
