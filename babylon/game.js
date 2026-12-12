@@ -261,16 +261,22 @@ function createWorld(){
      quality:()=>renderQuality.mode,mobile,reducedMotion});
     state.stormWeather=weather.snapshot();
    }catch(error){state.stormWeather={error:String(error)};console.warn('Storm weather fallback',error);}
+   let wetGround=null;
+   try{
+    wetGround=storm.installWetGround({B,scene,camera,world,map:goldRules.MAP,quality:()=>renderQuality.mode,mobile});
+    state.stormWetGround=wetGround.snapshot();
+   }catch(error){state.stormWetGround={error:String(error)};console.warn('Storm wet-ground fallback',error);}
    // Only publish counters periodically; no per-frame diagnostic allocations.
    scene.onBeforeRenderObservable.add(()=>{if(!state.stormLightingAt||performance.now()-state.stormLightingAt>1000){
     state.stormLightingAt=performance.now();state.stormLighting=lighting.snapshot();
     if(weather)state.stormWeather=weather.snapshot();
+    if(wetGround)state.stormWetGround=wetGround.snapshot();
    }});
   }
   catch(error){state.stormArt={error:String(error)};console.warn('Storm art fallback',error);}
  }
  const artTag=$('graphics-tag');
- if(artTag)artTag.textContent=state.stormArt?.profile?'STORM · 03':state.modernArt?.ready?'HD 2026 · PBR · CC0':'ORIGINAL · BABYLON';
+ if(artTag)artTag.textContent=state.stormArt?.profile?'STORM · 04':state.modernArt?.ready?'HD 2026 · PBR · CC0':'ORIGINAL · BABYLON';
  // The first game never let a one-finger drag spin the battlefield.
  // Keep direct touch joystick + tap-to-move; camera is follow-locked.
  camera.detachControl();
