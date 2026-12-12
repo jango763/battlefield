@@ -1128,6 +1128,7 @@ function registerTouchControls(){
  });
  const zone=$('touch-zone'),pad=$('touch-stick'),knob=$('touch-stick-knob');
  if(!zone||!pad||!knob)return;
+ let originX=0,originY=0;
  function resetStick(){
   touchJoystick.active=false;touchJoystick.pointer=null;
   touchJoystick.x=touchJoystick.y=0;touchJoystick.cooldown=0;
@@ -1136,17 +1137,16 @@ function registerTouchControls(){
   fieldOrders?.clearMovement();
  }
  function move(e){
-  const rect=pad.getBoundingClientRect();
-  const radius=Math.max(28,Math.min(rect.width,rect.height)*.36);
-  const dx=(e.clientX-rect.left-rect.width/2)/radius;
-  const dy=(e.clientY-rect.top-rect.height/2)/radius;
-  const length=Math.hypot(dx,dy);
-  // Small dead-zone prevents idle twitch; full analog travel remains smooth.
+  // Original Three.js travel: fixed 55 CSS pixels, anchored at initial touch.
+  const radius=55;
+  const dx=(e.clientX-originX)/radius;
+  const dy=(e.clientY-originY)/radius;
   const response=joystickResponse.shape(dx,-dy);
   touchJoystick.x=response.x;
   touchJoystick.y=response.y;
-  knob.style.transform='translate3d('+(touchJoystick.x*radius*.80)+'px,'+
-   (-touchJoystick.y*radius*.80)+'px,0)';
+  const visualTravel=Math.max(12,(pad.clientWidth-knob.offsetWidth)/2);
+  knob.style.transform='translate3d('+(touchJoystick.x*visualTravel)+'px,'+
+   (-touchJoystick.y*visualTravel)+'px,0)';
  }
  zone.addEventListener('pointerdown',e=>{
   if(!state.ready||!gameStarted||!findActor()?.alive||touchJoystick.active)return;
@@ -1154,8 +1154,9 @@ function registerTouchControls(){
   touchJoystick.active=true;touchJoystick.pointer=e.pointerId;
   // Spawn the stick under the thumb, anywhere in the left movement zone.
   const bounds=zone.getBoundingClientRect(),half=pad.offsetWidth/2;
-  const cx=Math.max(half+8,Math.min(bounds.width-half-8,e.clientX-bounds.left));
-  const cy=Math.max(half+8,Math.min(bounds.height-half-8,e.clientY-bounds.top));
+  originX=e.clientX;originY=e.clientY;
+  const cx=originX-bounds.left;
+  const cy=originY-bounds.top;
   pad.style.left=(cx-half)+'px';pad.style.top=(cy-half)+'px';pad.style.bottom='auto';
   zone.setPointerCapture(e.pointerId);
   move(e);
@@ -1245,6 +1246,8 @@ function updateReinforcements(dt){
  for(const request of requests)void deployReinforcement(request,epoch);
  state.reinforcements=replenisher.snapshot();
 }
+// A stable north-up camera, with look-ahead in the actual direction of travel.
+const cameraFollow={actor:null,x:0,z:0,lookX:0,lookZ:0};
 function frame(){
  // Under mobile software rendering, clamping to 50ms made real-time
  // walking, army spawning and gold clocks slow down dramatically at <20 FPS.
@@ -1273,12 +1276,23 @@ function frame(){
    nativeBlend.update(view,dt);
   }
   contactShadows.update(views);
-  // Fixed original Three.js follow profile, without rotating on the joystick.
+  // Original-inspired look-ahead; preserve the approved camera bearing/FOV.
   if(allies[0]?.alive&&camera){
-   // Leave room ahead to see enemies and cover, as in the original.
-   const dest=position(allies[0],1.55).add(new B.Vector3(0,0,3.0));
-   camera.target=B.Vector3.Lerp(camera.target,dest,1-Math.exp(-dt*2.8));
-  }
+   const hero=allies[0],dx=hero.x-cameraFollow.x,dz=hero.z-cameraFollow.z;
+   const distance=Math.hypot(dx,dz),reset=cameraFollow.actor!==hero||distance>12;
+   const strength=!reset&&dt>0?Math.min(1,distance/(9*dt)):0;
+   const lookWeight=1-Math.exp(-dt*5);
+   const targetX=distance>.001&&!reset?dx/distance*strength*5:0;
+   const targetZ=distance>.001&&!reset?dz/distance*strength*5:0;
+   cameraFollow.lookX=reset?0:cameraFollow.lookX+(targetX-cameraFollow.lookX)*lookWeight;
+   cameraFollow.lookZ=reset?0:cameraFollow.lookZ+(targetZ-cameraFollow.lookZ)*lookWeight;
+   cameraFollow.actor=hero;cameraFollow.x=hero.x;cameraFollow.z=hero.z;
+   const dest=position(hero,1.55).add(new B.Vector3(cameraFollow.lookX,0,cameraFollow.lookZ));
+   const delta=dest.subtract(camera.target),length=Math.hypot(delta.x,delta.z);
+   if(reset)camera.target.copyFrom(dest);
+   else if(length>1.2)camera.target=B.Vector3.Lerp(camera.target,dest,
+    (1-Math.exp(-dt*4))*(length-1.2)/length);
+  }else cameraFollow.actor=null;
   const now=performance.now();
   // The five capture-ring meshes change slowly. Rebuilding the complete
   // economy summary and ring materials every rendered frame wastes CPU.
