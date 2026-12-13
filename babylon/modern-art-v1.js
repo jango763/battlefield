@@ -14,7 +14,7 @@
 'use strict';
 const PROFILE='modern-battlefield-pbr-v1';
 const THEATRE='north-africa-libya-sunlit-v1';
-function apply({scene,B,world,camera,sun,map}){
+function apply({scene,B,world,camera,sun,map,startAreaModels=false}){
  if(!scene||!B||!world||!camera||!sun||!map)
   throw Error('Modern-art scene dependencies are incomplete');
  const report={profile:PROFILE,scannedMaterialMaps:0,meshSurfaces:0,
@@ -441,6 +441,12 @@ function apply({scene,B,world,camera,sun,map}){
  for(const base of map.bases){
   const x=base.x,z=base.z,y=5.72;
   const old=byName.get('base-hq-roof-'+base.id);
+  // Keep the original roof until an authored start-area model has loaded.
+  // Avoid merging HQ facade details that would remain floating after replacement.
+  if(startAreaModels&&base.team==='blue'){
+   if(old)old.isVisible=true;
+   continue;
+  }
   if(old)old.isVisible=false;
   roofPair('hq-'+base.id,x,z,y,13.4,9.25);
   for(const faceZ of [z-4.58,z+4.58]){
