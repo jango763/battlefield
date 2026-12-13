@@ -104,6 +104,61 @@ function create({obstacles=[],size=300,radius=.42,cell=1}={}){
   while(i<raw.length){let j=i;while(j+1<raw.length&&clear(from,raw[j+1]))j++;smooth.push(raw[j]);from=raw[j];i=j+1;}
   return smooth;
  }
+ // Manual input keeps its direction while a short, cached detour goes around
+ // the blocking footprint. AI waypoint following and separation still use slide().
+ const manualCache=new WeakMap();
+ function resetManual(u){manualCache.delete(u);}
+ function manualSlide(u,dx,dz){
+  const amount=Math.hypot(dx,dz);
+  if(!Number.isFinite(amount)||amount<1e-6){resetManual(u);return false;}
+  if(knownCount!==obstacles.length)invalidate();
+  const dir={x:dx/amount,z:dz/amount},start={x:u.x,z:u.z};
+  let c=manualCache.get(u);
+  if(!c||c.version!==version||c.dir.x*dir.x+c.dir.z*dir.z<.866||
+    Math.hypot(u.x-c.last.x,u.z-c.last.z)>2){
+   c={dir,version,path:[],retry:0,last:start};manualCache.set(u,c);
+  }
+  c.dir=dir;c.retry=Math.max(0,c.retry-amount);
+  const ahead={x:u.x+dx,z:u.z+dz};
+  if(!c.path.length&&clear(u,ahead)){slide(u,dx,dz);}
+  else{
+   if(!c.path.length&&c.retry<=0){
+    // Find the forward edge of the first obstructing AABB and target clear
+    // ground beyond it, rather than a nearest point on the entry face.
+    const hit=[...nearby(u,ahead,radius)].filter(o=>o.solid!==false&&segmentBox(u,ahead,o,radius));
+    if(hit.length){
+     let reach=Math.max(...hit.map(o=>(o.x-u.x)*dir.x+(o.z-u.z)*dir.z+
+       (o.hw+radius)*Math.abs(dir.x)+(o.hd+radius)*Math.abs(dir.z)))+1.5;
+     const limit=Math.min(65,Math.max(4,reach+15));
+     for(;reach<=limit;reach+=1){
+      const goal={x:u.x+dir.x*reach,z:u.z+dir.z*reach};
+      if(!free(goal))continue;
+      c.path=route(u,goal);
+      break;
+     }
+    }
+    // A genuinely enclosed actor or a map boundary must never cause a
+    // per-frame A* storm. Retry only after another metre of held input.
+    if(!c.path.length)c.retry=1;
+   }
+   if(c.path.length){
+    let budget=amount;
+    while(budget>1e-6&&c.path.length){
+     const p=c.path[0],x=p.x-u.x,z=p.z-u.z,d=Math.hypot(x,z);
+     if(d<1e-5){c.path.shift();continue;}
+     const step=Math.min(budget,d),before={x:u.x,z:u.z};
+     if(!clear(u,p)){c.path=[];c.retry=1;break;}
+     slide(u,x/d*step,z/d*step);
+     const used=Math.hypot(u.x-before.x,u.z-before.z);
+     budget-=step;
+     if(used<step*.95){c.path=[];c.retry=1;break;}
+     if(step>=d-1e-6)c.path.shift();
+    }
+   }else slide(u,dx,dz);
+  }
+  c.last={x:u.x,z:u.z};
+  return Math.hypot(u.x-start.x,u.z-start.z)>.0001;
+ }
  function follow(u,goal,speed,dt,stop=.3){
   if(Math.hypot(goal.x-u.x,goal.z-u.z)<=stop)return false;
   if(knownCount!==obstacles.length)invalidate();
@@ -119,7 +174,7 @@ function create({obstacles=[],size=300,radius=.42,cell=1}={}){
   if(remaining<.001)return false;const amount=Math.min(speed*dt,remaining);
   return slide(u,(p.x-u.x)/d*amount,(p.z-u.z)/d*amount);
  }
- invalidate();return {obstacles,stats,invalidate,free,clear,nearestFree,slide,route,follow,
+ invalidate();return {obstacles,stats,invalidate,free,clear,nearestFree,slide,manualSlide,resetManual,route,follow,
   lineOfSight:(a,b)=>clear(a,b,0,true)};
 }
 return {create,segmentBox};
