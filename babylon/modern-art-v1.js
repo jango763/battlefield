@@ -14,6 +14,18 @@
 'use strict';
 const PROFILE='modern-battlefield-pbr-v1';
 const THEATRE='north-africa-libya-sunlit-v1';
+// Bake scanned colour into the existing mipmapped atlas, not extra meshes.
+function blendScannedAtlas(ctx,image,size,tile,opacity){
+ if(!ctx||!image||!Number.isInteger(size)||size<=0||!Number.isInteger(tile)||tile<=0||
+  !Number.isFinite(opacity)||opacity<0||opacity>1)throw Error('Invalid scanned atlas');
+ ctx.save();
+ try{
+  ctx.globalCompositeOperation='soft-light';ctx.globalAlpha=opacity;
+  for(let y=0;y<size;y+=tile)for(let x=0;x<size;x+=tile)
+   ctx.drawImage(image,x,y,tile,tile);
+ }finally{ctx.restore();}
+ return Math.ceil(size/tile)**2;
+}
 function apply({scene,B,world,camera,sun,map,startAreaModels=false}){
  if(!scene||!B||!world||!camera||!sun||!map)
   throw Error('Modern-art scene dependencies are incomplete');
@@ -285,10 +297,33 @@ function apply({scene,B,world,camera,sun,map,startAreaModels=false}){
  roadTexture.updateSamplingMode(B.Texture.TRILINEAR_SAMPLINGMODE);
  for(const road of [mudRoad,crossRoad]){
   road.albedoTexture=roadTexture;
-  road.bumpTexture=null;
+  // Ribbon UVs already repeat every eleven metres. Keep the existing scan
+  // normal map in those coordinates instead of the obsolete box UV scales.
+  if(road.bumpTexture){
+   road.bumpTexture.uScale=1;road.bumpTexture.vScale=2;
+   road.bumpTexture.level=.24;
+  }
   road.albedoColor=B.Color3.FromHexString('#eed9b2');
   road.roughness=1;road.specularIntensity=0;
  }
+ // Retain broad authored colour and wheel tracks; blend actual local scanned
+ // soil into both atlases after it loads. No extra per-frame draw calls.
+ report.surfaceScan='pending';
+ if(typeof Image==='function'){
+  const photo=new Image();
+  photo.onload=()=>{
+   try{
+    if(scene.isDisposed===true)return;
+    const tc=terrainTexture.getContext(),dc=roadTexture.getContext();
+    report.groundScanTiles=blendScannedAtlas(tc,photo,1024,64,.42);
+    report.roadScanTiles=blendScannedAtlas(dc,photo,256,128,.66);
+    terrainTexture.update(false);roadTexture.update(false);
+    report.surfaceScan='local-photo-blended';
+   }catch(error){report.surfaceScan='painted-fallback';report.errors.push('surface scan '+String(error));}
+  };
+  photo.onerror=()=>{report.surfaceScan='painted-fallback';report.errors.push('surface scan unavailable');};
+  photo.src='./art/mud-base.jpg';
+ }else report.surfaceScan='painted-fallback';
  // Avoid disconnected green ellipses: actual road boundaries undulate
  // at metre scale. This is geometry (not alpha/noise) and stays stable in Safari.
  function makeOrganicRoad(name,alongZ,begin,end,width,mat,height){
@@ -660,5 +695,5 @@ function apply({scene,B,world,camera,sun,map,startAreaModels=false}){
  scene.metadata.battlefieldModernArt=report;
  return report; // Asynchronous local JPG loads increment report.scannedMaterialMaps.
 }
-return Object.freeze({apply,PROFILE});
+return Object.freeze({apply,PROFILE,blendScannedAtlas});
 });
