@@ -34,19 +34,29 @@
   const C=B.Color3.FromHexString;
   const seen=new Set(),textures=new Set(),meshSet=new Set();
   const report={profile:PROFILE.name,environment:'direct-light-fallback',terrainDetail:'existing-albedo',materials:0,
-   modelMeshes:0,texturedMaterials:0,prototypeMeshes:0,errors:[]};
+   modelMeshes:0,texturedMaterials:0,texturedMeshes:0,untexturedMeshes:0,detailMappedMaterials:0,filteredTextures:0,prototypeMeshes:0,errors:[]};
   function tuneTexture(t){
-   if(!t||textures.has(t))return;textures.add(t);
+   if(!t||textures.has(t))return;textures.add(t);report.filteredTextures++;
    if('anisotropicFilteringLevel' in t)t.anisotropicFilteringLevel=4;
-   if(t.updateSamplingMode&&B.Texture?.TRILINEAR_SAMPLINGMODE!==undefined&&!t.noMipmap)
+   if(t.updateSamplingMode&&B.Texture?.TRILINEAR_SAMPLINGMODE!==undefined&&!t.noMipmap&&!t.isRenderTarget)
     t.updateSamplingMode(B.Texture.TRILINEAR_SAMPLINGMODE);
+  }
+  function hasColorMap(mat,visited=new Set()){
+   if(!mat||visited.has(mat))return false;visited.add(mat);
+   return !!(mat.albedoTexture||mat.baseTexture||mat.diffuseTexture)||
+    !!mat.subMaterials?.some(m=>hasColorMap(m,visited));
   }
   function tuneMaterial(mat){
    if(!mat||seen.has(mat))return;seen.add(mat);
    if(mat.subMaterials){for(const m of mat.subMaterials)tuneMaterial(m);return;}
    const colorMap=mat.albedoTexture||mat.baseTexture||mat.diffuseTexture;
    if(colorMap){report.texturedMaterials++;tuneTexture(colorMap);}
-   tuneTexture(mat.bumpTexture||mat.normalTexture);
+   // Reuse authored glTF detail maps; never create a duplicate texture or overwrite map channels.
+   const detailMaps=[mat.bumpTexture,mat.normalTexture,mat.metallicTexture,mat.metallicRoughnessTexture,
+    mat.roughnessTexture,mat.ambientTexture,mat.occlusionTexture,mat.reflectivityTexture].filter(Boolean);
+   if(detailMaps.length)report.detailMappedMaterials++;
+   for(const map of detailMaps)tuneTexture(map);
+   tuneTexture(mat.emissiveTexture);
    if('albedoColor' in mat){
     if('directIntensity' in mat)mat.directIntensity=1.15;
     if('environmentIntensity' in mat)mat.environmentIntensity=1.0;
@@ -66,7 +76,8 @@
     if(meshSet.has(m))continue;meshSet.add(m);
     m.receiveShadows=true;
     tuneMaterial(m.material);
-    report.modelMeshes++;if(m.metadata?.britishOriginal)report.prototypeMeshes++;
+    report.modelMeshes++;if(hasColorMap(m.material))report.texturedMeshes++;else report.untexturedMeshes++;
+    if(m.metadata?.britishOriginal)report.prototypeMeshes++;
    }
   }
   function illuminate(){
