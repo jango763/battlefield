@@ -229,7 +229,7 @@ function createWorld(){
  // colliders, controls and camera remain entirely unchanged.
  if(new URLSearchParams(location.search).get('art')!=='classic'){
   try{
-   state.modernArt=modernArt.apply({scene,B,world,camera,sun,map:goldRules.MAP});
+   state.modernArt=modernArt.apply({scene,B,world,camera,sun,map:goldRules.MAP,startAreaModels:foundationEnabled&&window.BattlefieldStormArt?.weatherEnabled(location.search)});
    if(villageModels?.install){
     state.villageModels={started:true,loaded:0,pending:3};
     void villageModels.install({scene,B,world,art:state.modernArt}).then(
@@ -285,7 +285,7 @@ function createWorld(){
    try{
     state.stormCity=storm.installCity({B,scene,world,map:goldRules.MAP});
     state.stormCityModels={finished:false,loaded:0};
-    void storm.installCityModels({B,scene,world,map:goldRules.MAP}).then(
+    void storm.installCityModels({B,scene,world,map:goldRules.MAP,startArea:foundationEnabled}).then(
      report=>{state.stormCityModels=report;},
      error=>{state.stormCityModels={finished:true,error:String(error)};});
    }
