@@ -420,33 +420,36 @@ function unitVisual(index,entries,{externalModel=null}={}){
  // bright disc under every soldier. Torus and hero halo follow the same
  // horizontal XZ plane; the approved skeleton and pose remain untouched.
  const marker=B.MeshBuilder.CreateTorus('squad-ring-'+index,
-  {diameter:.98,thickness:.055,tessellation:24},scene);
- marker.parent=anchor;marker.position.y=.034;
+  {diameter:foundationEnabled?1.18:.98,thickness:foundationEnabled?.095:.055,tessellation:24},scene);
+ marker.parent=anchor;marker.position.y=foundationEnabled?.065:.034;
+ marker.receiveShadows=false;
  // Single-hero golden outline above the existing faction marker. Unlike a
  // billboard sprite it never covers the soldier's uniform or weapon.
  // Child of anchor: follows hero automatically and disappears on death.
  if(index===0){
   const halo=B.MeshBuilder.CreateTorus('hero-halo-0',
-   {diameter:1.42,thickness:.105,tessellation:20},scene);
-  halo.parent=anchor;halo.position.y=.07;
+   {diameter:foundationEnabled?1.64:1.42,thickness:foundationEnabled?.14:.105,tessellation:20},scene);
+  halo.parent=anchor;halo.position.y=foundationEnabled?.10:.07;
   halo.material=factionMat('hero-halo','hero','#f1d17b',
    {alpha:.94,disableLighting:true});
   halo.isPickable=false;halo.receiveShadows=false;
  }
  const ringMat=factionMat('ring',index<12?'blue':'red',
-  index<12?'#77bcea':'#e98668',{alpha:.62});
+  index<12?(foundationEnabled?'#56caff':'#77bcea'):(foundationEnabled?'#ff7563':'#e98668'),
+  {alpha:foundationEnabled?.95:.62,disableLighting:foundationEnabled});
  marker.material=ringMat;marker.isPickable=false;
- const hpBack=B.MeshBuilder.CreatePlane('health-bg-'+index,{width:.8,height:.085},scene);
+ const hpWidth=foundationEnabled?1.04:.8;
+ const hpBack=B.MeshBuilder.CreatePlane('health-bg-'+index,{width:hpWidth,height:foundationEnabled?.13:.085},scene);
  hpBack.parent=anchor;hpBack.billboardMode=B.Mesh.BILLBOARDMODE_ALL;
- hpBack.position.y=2.08;
+ hpBack.position.y=foundationEnabled?2.16:2.08;
  const hpBgMat=factionMat('hp-background','both','#27332a',
   {disableLighting:true});
  hpBack.material=hpBgMat;hpBack.isPickable=false;
- const hpFill=B.MeshBuilder.CreatePlane('health-fill-'+index,{width:.76,height:.061},scene);
+ const hpFill=B.MeshBuilder.CreatePlane('health-fill-'+index,{width:hpWidth-.04,height:foundationEnabled?.095:.061},scene);
  hpFill.parent=anchor;hpFill.billboardMode=B.Mesh.BILLBOARDMODE_ALL;
- hpFill.position.y=2.081;hpFill.position.z=-.01;
+ hpFill.position.y=hpBack.position.y+.001;hpFill.position.z=-.01;
  const hpMat=factionMat('hp-fill',index<12?'blue':'red',
-  index<12?'#8bdaa0':'#e78f6b',{disableLighting:true});hpFill.material=hpMat;hpFill.isPickable=false;
+  index<12?(foundationEnabled?'#56caff':'#8bdaa0'):(foundationEnabled?'#ff7563':'#e78f6b'),{disableLighting:true});hpFill.material=hpMat;hpFill.isPickable=false;
  for(const mesh of drawable)mesh.metadata={...(mesh.metadata||{}),squadSlot:index};
  // New GLB soldier rigs arrive asynchronously; scope the fill to them only.
  infantryFill.track(drawable);
@@ -940,7 +943,7 @@ function syncVisual(view){
  view.hpBack.setEnabled(true);view.hpFill.setEnabled(true);
  const nextHP=Math.max(0,unit.hp/unit.maxHp);
  view.hpFill.scaling.x=Math.max(.001,nextHP);
- view.hpFill.position.x=-.38*(1-nextHP);
+ view.hpFill.position.x=-(foundationEnabled?.50:.38)*(1-nextHP);
  view.anchor.position.copyFrom(position(unit));
  const target=controller?.getTarget(unit);
  const dx=unit.x-(view.lastUnitX??unit.x);
@@ -1351,16 +1354,20 @@ function frame(){
    const distance=Math.hypot(dx,dz),reset=cameraFollow.actor!==hero||distance>12;
    const strength=!reset&&dt>0?Math.min(1,distance/(9*dt)):0;
    const lookWeight=1-Math.exp(-dt*5);
-   const targetX=distance>.001&&!reset?dx/distance*strength*5:0;
-   const targetZ=distance>.001&&!reset?dz/distance*strength*5:0;
+   const lookAhead=foundationEnabled?2.5:5;
+   const targetX=distance>.001&&!reset?dx/distance*strength*lookAhead:0;
+   const targetZ=distance>.001&&!reset?dz/distance*strength*lookAhead:0;
    cameraFollow.lookX=reset?0:cameraFollow.lookX+(targetX-cameraFollow.lookX)*lookWeight;
    cameraFollow.lookZ=reset?0:cameraFollow.lookZ+(targetZ-cameraFollow.lookZ)*lookWeight;
    cameraFollow.actor=hero;cameraFollow.x=hero.x;cameraFollow.z=hero.z;
    const dest=position(hero,1.55).add(new B.Vector3(cameraFollow.lookX,0,cameraFollow.lookZ));
    const delta=dest.subtract(camera.target),length=Math.hypot(delta.x,delta.z);
    if(reset)camera.target.copyFrom(dest);
-   else if(length>1.2)camera.target=B.Vector3.Lerp(camera.target,dest,
-    (1-Math.exp(-dt*4))*(length-1.2)/length);
+   else {
+    const deadZone=foundationEnabled?.35:1.2;
+    if(length>deadZone)camera.target=B.Vector3.Lerp(camera.target,dest,
+     (1-Math.exp(-dt*4))*(length-deadZone)/length);
+   }
   }else cameraFollow.actor=null;
   const now=performance.now();
   // The five capture-ring meshes change slowly. Rebuilding the complete
