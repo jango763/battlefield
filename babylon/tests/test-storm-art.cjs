@@ -319,3 +319,18 @@ assert.equal(placeholders[0].isVisible,false);
 assert.equal(placeholders[2].isVisible,true);
 assert.equal(placeholders[3].isVisible,true);
 console.log('STORM_AUTHORED_CITY_FIT_PASS');
+
+/* Start-area visual acceptance: only existing blocked footprints, no navigation mutation. */
+const startMap={bases:[{id:'south-base',team:'blue',x:150,z:25},{id:'north-base',team:'red',x:150,z:275}]};
+const startObs=[{type:'base',x:150,z:25,hw:6.5,hd:4.5},
+ {type:'barrack-south-base--1',x:130,z:27,hw:4.5,hd:2.75},
+ {type:'barrack-south-base-1',x:170,z:27,hw:4.5,hd:2.75},
+ {type:'base',x:150,z:275,hw:6.5,hd:4.5}];
+const startPlans=S.startAreaModels(startMap,startObs);
+assert.equal(startPlans.length,3);
+assert.equal(startPlans[0].asset,'normandy-timber-house');
+assert(startPlans[0].hide.includes('base-hq-south-base'));
+assert(startPlans.slice(1).every(p=>p.asset==='normandy-hay-barn'));
+assert.equal(startObs.length,4);
+assert(startPlans.every(p=>p.z<50));
+console.log('START_AREA_MODEL_ASSIGNMENTS_PASS');
