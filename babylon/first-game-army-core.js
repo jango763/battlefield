@@ -183,17 +183,19 @@
    }
   }
   function updateHero(dt,moved){
-   if(!hero.alive)return;
+   if(!hero.alive){navigation?.resetManual?.(hero);return;}
    const length=Math.hypot(direct.x,direct.z);
+   if(length<=.08)navigation?.resetManual?.(hero);
    if(length>.08){
     // Direct analog motion like the ORIGINAL WASD/joystick, not a chain of
     // short-click destinations that makes the character hesitate.
     const oldX=hero.x,oldZ=hero.z;
-    if(navigation)navigation.slide(hero,direct.x*HERO_SPEED*dt,direct.z*HERO_SPEED*dt);
+    if(navigation)(navigation.manualSlide||navigation.slide)(hero,direct.x*HERO_SPEED*dt,direct.z*HERO_SPEED*dt);
     else {hero.x=clamp(hero.x+direct.x*HERO_SPEED*dt,1,SIZE-1);
     hero.z=clamp(hero.z+direct.z*HERO_SPEED*dt,1,SIZE-1);}
-    if(Math.hypot(hero.x-oldX,hero.z-oldZ)>.001)moved.add(hero);
-    heading={x:direct.x/length,z:direct.z/length};
+    const movedX=hero.x-oldX,movedZ=hero.z-oldZ,actual=Math.hypot(movedX,movedZ);
+    if(actual>.001){moved.add(hero);heading={x:movedX/actual,z:movedZ/actual};}
+    else heading={x:direct.x/length,z:direct.z/length};
    }else if(destination){
     const dx=destination.x-hero.x,dz=destination.z-hero.z,d=Math.hypot(dx,dz);
     if(d<.35){destination=null;arrivalCount++;onArrive();}
