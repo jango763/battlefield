@@ -26,6 +26,44 @@ function blendScannedAtlas(ctx,image,size,tile,opacity){
  }finally{ctx.restore();}
  return Math.ceil(size/tile)**2;
 }
+// One indexed, opaque mesh per vegetation type; no billboard alpha sorting.
+function foliageGeometry(kind){
+ if(kind!=='grass'&&kind!=='scrub')throw Error('Unknown foliage type');
+ const grass=kind==='grass',positions=[],indices=[],colors=[];
+ const blades=grass?14:22;
+ for(let k=0;k<blades;k++){
+  const a=k*2.39996323,dx=Math.cos(a),dz=Math.sin(a);
+  const px=-dz,pz=dx;
+  const radius=(grass?.10:.20)*Math.sqrt((k+.5)/blades);
+  const h=(grass?.45:.76)*(.60+.40*(.5+.5*Math.sin(k*3.71)));
+  const reach=(grass?.27:.62)*(.65+.35*(.5+.5*Math.cos(k*2.17)));
+  const w=(grass?.046:.083)*(.75+.25*Math.sin(k*1.83));
+  const start=positions.length/3;
+  // Wider base, gently bent middle and pointed tip, with distinct vein.
+  for(let j=0;j<3;j++){
+   const t=j/3,spread=w*(1-.66*t),b=radius+reach*t*t;
+   const y=h*(grass?t:Math.sin(t*1.8)*.9);
+   for(const side of [-1,1])positions.push(dx*b+px*spread*side,y,dz*b+pz*spread*side);
+   positions.push(dx*b,y+.018,dz*b);
+   const v=.72+.20*t+.06*Math.sin(k*1.4);
+   for(let q=0;q<3;q++)colors.push(v*(q===2?1.06:1),v,v*.94,1);
+  }
+  positions.push(dx*(radius+reach),h*(grass?.84:.74),dz*(radius+reach));
+  colors.push(.95,.94,.86,1);
+  for(let j=0;j<2;j++){
+   const v=start+j*3,n=v+3;
+   indices.push(v,n,v+2,v+2,n,n+2,v+2,n+2,v+1,v+1,n+2,n+1);
+  }
+  indices.push(start+6,start+9,start+8,start+8,start+9,start+7);
+ }
+ return {positions,indices,colors};
+}
+function foliageMesh(B,scene,name,kind){
+ const geo=foliageGeometry(kind),mesh=new B.Mesh(name,scene),data=new B.VertexData(),normals=[];
+ B.VertexData.ComputeNormals(geo.positions,geo.indices,normals);
+ data.positions=geo.positions;data.indices=geo.indices;data.normals=normals;data.colors=geo.colors;
+ data.applyToMesh(mesh);return mesh;
+}
 function apply({scene,B,world,camera,sun,map,startAreaModels=false}){
  if(!scene||!B||!world||!camera||!sun||!map)
   throw Error('Modern-art scene dependencies are incomplete');
@@ -559,10 +597,10 @@ function apply({scene,B,world,camera,sun,map,startAreaModels=false}){
  try{
   const gm=new B.StandardMaterial('hd2026-grass-mat',scene);
   gm.diffuseColor=B.Color3.FromHexString('#ad9a69');
-  gm.emissiveColor=B.Color3.FromHexString('#655c46');
-  gm.specularColor=B.Color3.Black();
-  const mesh=B.MeshBuilder.CreateCylinder('hd2026-meadow-tuft',
-   {diameterTop:.055,diameterBottom:.65,height:.60,tessellation:5},scene);
+  gm.emissiveColor=B.Color3.FromHexString('#45402c');
+  gm.specularColor=B.Color3.Black();gm.backFaceCulling=false;
+  const mesh=foliageMesh(B,scene,'hd2026-meadow-tuft','grass');
+  report.grassSilhouette='curved-blade-clusters-v2';
   mesh.material=gm;mesh.isPickable=false;
   const matrices=[];
   const lowPower=new URLSearchParams(
@@ -575,7 +613,7 @@ function apply({scene,B,world,camera,sun,map,startAreaModels=false}){
    if(map.bases.some(b=>Math.hypot(b.x-x,b.z-z)<22))continue;
    const w=between(.8,1.6);
    const q=B.Quaternion.FromEulerAngles(0,between(0,Math.PI),0);
-   const m=B.Matrix.Compose(new B.Vector3(w,w,w),q,pos(x,.30*w,z));
+   const m=B.Matrix.Compose(new B.Vector3(w,w,w),q,pos(x,.015,z));
    matrices.push(...m.asArray());
    report.foliageInstances++;
   }
@@ -617,33 +655,15 @@ function apply({scene,B,world,camera,sun,map,startAreaModels=false}){
   // Fronds of an arid thorn scrub, not green/ochre pebble spheres.
   // Each 9-frond crown is a single faceted GPU mesh, thin-instanced for
   // all locations. No transparency, alpha flicker or additional obstacles.
-  function makeDryScrub(name){
-   const vertices=[],indices=[],normals=[];
-   for(let k=0;k<9;k++){
-    const a=k*Math.PI*2/9,dx=Math.cos(a),dz=Math.sin(a);
-    const px=-dz,pz=dx;
-    const start=vertices.length/3,r=.78+.16*Math.sin(k*2.3);
-    vertices.push(0,.07,0,
-     dx*.30+px*.16,.60,dz*.30+pz*.16,
-     dx*r,.32+.12*Math.cos(k*2),dz*r,
-     dx*.30-px*.16,.54,dz*.30-pz*.16);
-    indices.push(start,start+1,start+2,start,start+2,start+3);
-   }
-   const mesh=new B.Mesh(name,scene),data=new B.VertexData();
-   B.VertexData.ComputeNormals(vertices,indices,normals);
-   data.positions=vertices;data.indices=indices;data.normals=normals;
-   data.applyToMesh(mesh);
-   return mesh;
-  }
   for(const lobe of lobes){
    const shrubMat=new B.StandardMaterial('hd2026-'+lobe.id+'-mat',scene);
    shrubMat.diffuseColor=B.Color3.FromHexString(lobe.shade);
    // Lift leaf undersides from near-black in mobile WebGL while preserving
    // faceted normals and the sun direction.
-   shrubMat.emissiveColor=B.Color3.FromHexString('#756c51');
+   shrubMat.emissiveColor=B.Color3.FromHexString('#494b32');
    shrubMat.specularColor=B.Color3.Black();
    shrubMat.backFaceCulling=false;
-   const shrub=makeDryScrub('hd2026-'+lobe.id);
+   const shrub=foliageMesh(B,scene,'hd2026-'+lobe.id,'scrub');
    shrub.material=shrubMat;shrub.isPickable=false;shrub.receiveShadows=false;
    const buf=[];
    for(const p of plots){
@@ -652,7 +672,7 @@ function apply({scene,B,world,camera,sun,map,startAreaModels=false}){
     const dz=(lobe.dx*Math.sin(p.angle)+lobe.dz*Math.cos(p.angle))*p.w;
     const matrix=B.Matrix.Compose(new B.Vector3(
      p.w*lobe.sx,p.w*lobe.sy,p.w*lobe.sz),yaw,
-     pos(p.x+dx,p.w*lobe.h,p.z+dz));
+     pos(p.x+dx,.015,p.z+dz));
     buf.push(...matrix.asArray());
    }
    if(buf.length){
@@ -662,7 +682,7 @@ function apply({scene,B,world,camera,sun,map,startAreaModels=false}){
   }
   report.shrubInstances=plots.length;
   report.shrubLobes=lobes.length;
-  report.shrubSilhouette='faceted-dry-thorn-scrub-v2';
+  report.shrubSilhouette='grounded-curved-leaf-clusters-v3';
   report.foliageLightMode='warm-underside-fill-v1';
  }catch(error){report.errors.push('hedgerows '+String(error));}
  // Restrained warm light — no extreme color filters, high-cost bloom or SSAO
@@ -695,5 +715,5 @@ function apply({scene,B,world,camera,sun,map,startAreaModels=false}){
  scene.metadata.battlefieldModernArt=report;
  return report; // Asynchronous local JPG loads increment report.scannedMaterialMaps.
 }
-return Object.freeze({apply,PROFILE,blendScannedAtlas});
+return Object.freeze({apply,PROFILE,blendScannedAtlas,foliageGeometry});
 });
