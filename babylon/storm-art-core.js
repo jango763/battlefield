@@ -509,8 +509,24 @@
     m.name.startsWith('storm-city-batch-'+id+'--')){m.isVisible=false;count++;}
   return count;
  }
- async function installCityModels({B,scene,world,map}){
-  const assignments=modelAssignments(cityPlans(map,world.obstacles));
+ // Start-area replacement uses the already approved base/barrack collision footprints.
+ function startAreaModels(map,obstacles){
+  const base=(map.bases||[]).find(b=>b.team==='blue');
+  if(!base)return [];
+  const plans=[];
+  const hq=obstacles.find(o=>o.type==='base'&&Math.hypot(o.x-base.x,o.z-base.z)<.1);
+  if(hq)plans.push({id:'start-hq',asset:'normandy-timber-house',x:hq.x,z:hq.z,
+    w:hq.hw*2-.25,d:hq.hd*2-.25,hide:['base-hq-'+base.id,'base-hq-roof-'+base.id,'base-door-'+base.id]});
+  for(const side of [-1,1]){
+   const name='barrack-'+base.id+'-'+side;
+   const o=obstacles.find(o=>o.type===name);
+   if(o)plans.push({id:'start-barrack-'+side,asset:'normandy-hay-barn',x:o.x,z:o.z,
+    w:o.hw*2-.25,d:o.hd*2-.25,hide:[name,'barrack-roof-'+base.id+'-'+side]});
+  }
+  return plans.filter(p=>p.w>1&&p.d>1);
+ }
+ async function installCityModels({B,scene,world,map,startArea=false}){
+  const assignments=[...(startArea?startAreaModels(map,world.obstacles):[]),...modelAssignments(cityPlans(map,world.obstacles))];
   const result={profile:'storm-authored-city-v1',planned:assignments.length,loaded:0,
    hiddenPlaceholders:0,triangles:0,errors:[],assets:[],finished:false};
   const groups=new Map();
@@ -548,6 +564,9 @@
       for(const m of real)m.computeWorldMatrix(true);
       // The old blocked footprint remains authoritative. Never alter pathfinding.
       result.hiddenPlaceholders+=hideCityPlaceholder(scene.meshes,plan.id);
+      if(plan.hide)for(const m of scene.meshes)if(plan.hide.includes(m.name)&&m.isVisible!==false){
+       m.isVisible=false;result.hiddenPlaceholders++;
+      }
       result.triangles+=real.reduce((n,m)=>n+(m.getTotalIndices?.()||0)/3,0);
       result.loaded++;success++;
      }catch(error){
@@ -743,5 +762,5 @@
    bloom:!!pipeline?.bloomEnabled,vignette:!!config?.vignetteEnabled,
    mobile,reflectionError,bloomError})});
  }
- return Object.freeze({PROFILE,skyPixel,weatherEnabled,apply,flashAt,createClock,lightBudget,installLighting,weatherBudget,mistPixel,installWeather,puddlePixel,puddleSites,puddleBudget,installWetGround,sceneSites,cityPlans,cityPieces,installCity,fireBudget,flamePixel,installFire,cinemaBudget,reflectionList,installCinema,createQualityController,modelAssignments,modelFit,hideCityPlaceholder,installCityModels});
+ return Object.freeze({PROFILE,skyPixel,weatherEnabled,apply,flashAt,createClock,lightBudget,installLighting,weatherBudget,mistPixel,installWeather,puddlePixel,puddleSites,puddleBudget,installWetGround,sceneSites,cityPlans,cityPieces,installCity,fireBudget,flamePixel,installFire,cinemaBudget,reflectionList,installCinema,createQualityController,modelAssignments,modelFit,hideCityPlaceholder,installCityModels,startAreaModels});
 });
