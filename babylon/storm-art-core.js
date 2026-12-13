@@ -525,11 +525,31 @@
   }
   return plans.filter(p=>p.w>1&&p.d>1);
  }
+ function farmBarnModels(map,obstacles){
+  const plans=[];
+  for(const f of map.farms||[]){
+   const o=obstacles.find(o=>o.type==='barn'&&Math.hypot(o.x-(f.x+6),o.z-f.z)<.1);
+   if(o&&o.hw>1&&o.hd>1)plans.push({id:'farm-barn-'+f.id,asset:'normandy-hay-barn',x:o.x,z:o.z,
+    w:o.hw*2-.25,d:o.hd*2-.25,hide:['farm-barn-'+f.id,'farm-barn-roof-'+f.id]});
+  }
+  return plans;
+ }
+ function tuneArchitectureMaterial(mat,B,seen){
+  if(!mat||seen.has(mat))return;seen.add(mat);
+  if(mat.subMaterials){for(const sub of mat.subMaterials)tuneArchitectureMaterial(sub,B,seen);return;}
+  const tex=mat.albedoTexture||mat.diffuseTexture;
+  if(tex&&'anisotropicFilteringLevel' in tex)tex.anisotropicFilteringLevel=Math.max(4,tex.anisotropicFilteringLevel||1);
+  if('directIntensity' in mat)mat.directIntensity=Math.max(1.05,mat.directIntensity||0);
+  if(tex&&'emissiveTexture' in mat&&!mat.emissiveTexture&&mat.emissiveColor&&
+    mat.emissiveColor.r+mat.emissiveColor.g+mat.emissiveColor.b<.001){
+   mat.emissiveTexture=tex;mat.emissiveColor=new B.Color3(.12,.12,.12);
+  }
+ }
  async function installCityModels({B,scene,world,map,startArea=false}){
-  const assignments=[...(startArea?startAreaModels(map,world.obstacles):[]),...modelAssignments(cityPlans(map,world.obstacles))];
-  const result={profile:'storm-authored-city-v1',planned:assignments.length,loaded:0,
+  const assignments=[...(startArea?[...startAreaModels(map,world.obstacles),...farmBarnModels(map,world.obstacles)]:[]),...modelAssignments(cityPlans(map,world.obstacles))];
+  const result={profile:startArea?'storm-authored-city-v2':'storm-authored-city-v1',planned:assignments.length,loaded:0,
    hiddenPlaceholders:0,triangles:0,errors:[],assets:[],finished:false};
-  const groups=new Map();
+  const groups=new Map(),tunedMaterials=new Set();
   for(const p of assignments){if(!groups.has(p.asset))groups.set(p.asset,[]);groups.get(p.asset).push(p);}
   if(!B.SceneLoader?.LoadAssetContainerAsync||!B.TransformNode){
    result.errors.push('glTF asset loader unavailable');result.finished=true;return result;
@@ -556,6 +576,7 @@
        if(!b)continue;
        for(const axis of ['x','y','z']){lo[axis]=Math.min(lo[axis],b.minimumWorld[axis]);hi[axis]=Math.max(hi[axis],b.maximumWorld[axis]);}
        m.isPickable=false;m.checkCollisions=false;m.receiveShadows=true;
+       if(startArea)tuneArchitectureMaterial(m.material,B,tunedMaterials);
       }
       const fit=modelFit(plan,lo,hi);
       pivot.position.set(fit.x,fit.y,fit.z);outer.scaling.setAll(fit.scale);
@@ -578,6 +599,7 @@
     else container.dispose();
    }catch(error){container?.dispose();result.errors.push(asset+': '+String(error?.message||error));}
   }
+  result.materialsReviewed=tunedMaterials.size;
   result.finished=true;return result;
  }
  function fireBudget(mode,mobile,reduced=false){
@@ -762,5 +784,5 @@
    bloom:!!pipeline?.bloomEnabled,vignette:!!config?.vignetteEnabled,
    mobile,reflectionError,bloomError})});
  }
- return Object.freeze({PROFILE,skyPixel,weatherEnabled,apply,flashAt,createClock,lightBudget,installLighting,weatherBudget,mistPixel,installWeather,puddlePixel,puddleSites,puddleBudget,installWetGround,sceneSites,cityPlans,cityPieces,installCity,fireBudget,flamePixel,installFire,cinemaBudget,reflectionList,installCinema,createQualityController,modelAssignments,modelFit,hideCityPlaceholder,installCityModels,startAreaModels});
+ return Object.freeze({PROFILE,skyPixel,weatherEnabled,apply,flashAt,createClock,lightBudget,installLighting,weatherBudget,mistPixel,installWeather,puddlePixel,puddleSites,puddleBudget,installWetGround,sceneSites,cityPlans,cityPieces,installCity,fireBudget,flamePixel,installFire,cinemaBudget,reflectionList,installCinema,createQualityController,modelAssignments,modelFit,hideCityPlaceholder,installCityModels,startAreaModels,farmBarnModels,tuneArchitectureMaterial});
 });
