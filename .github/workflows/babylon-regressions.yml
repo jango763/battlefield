@@ -1,0 +1,22 @@
+name: Babylon offline regressions
+on:
+  pull_request:
+    branches: ['experiment/babylon-stage9-10-visual-qa-20261122']
+  push:
+    branches: ['experiment/babylon-stage9-10-visual-qa-20261122', 'feature/babylon-ci-replay-20261230']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node babylon/tests/regression/check.cjs
+      - run: /usr/bin/python3 babylon/tests/regression/workflows.py
